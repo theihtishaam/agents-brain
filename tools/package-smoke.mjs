@@ -35,7 +35,7 @@ const pack = Array.isArray(packOutput) ? packOutput[0] : Object.values(packOutpu
 const tarball = path.join(sandbox, pack.filename);
 assert.equal('sha512-' + createHash('sha512').update(fs.readFileSync(tarball)).digest('base64'), pack.integrity);
 assert(pack.files.some(file => file.path === 'dist/brain/global-brain.js'));
-for (const file of ['activity-cli', 'curation-cli', 'project-cli', 'brain/activity-journal', 'brain/memory-annotations', 'brain/mcp-stdio',
+for (const file of ['commands', 'brain/recall-controls', 'dashboard/brain-hub-recall', 'brain/session-relay', 'brain/relay-hook', 'dashboard/brain-hub-relay', 'dashboard/brain-hub-layout', 'activity-cli', 'curation-cli', 'project-cli', 'brain/activity-journal', 'brain/memory-annotations', 'brain/mcp-stdio',
   'brain/context-retrieval', 'brain/context-request', 'brain/client-config', 'brain/memory-inspection', 'brain/memory-mcp-content', 'brain/mcp-presence', 'brain/workspace-directory',
   'brain/project-kit', 'brain/project-kit-paths', 'brain/project-kit-inspection', 'brain/project-memory', 'brain/project-feedback',
   'brain/project-source-intake', 'brain/project-source-contract', 'brain/model-usage', 'dashboard/project-source-api',
@@ -49,6 +49,10 @@ for (const file of ['activity-cli', 'curation-cli', 'project-cli', 'brain/activi
   assert(pack.files.some(entry => entry.path === 'dist/' + file + '.d.ts'), 'missing packaged declaration ' + file);
 }
 assert(pack.files.some(file => file.path === `docs/launch/RELEASE_NOTES_v${expected.version}.md`));
+for (const file of ['tools/verify-session-relay.mjs', ...['before', 'overview', 'relay', 'layout', 'mobile', 'brain-controls', 'conflicts', 'controls-mobile']
+  .map(view => 'docs/assets/7.26.0-' + view + '.png')]) {
+  assert(pack.files.some(entry => entry.path === file && entry.size > 0), 'Missing release asset ' + file);
+}
 const bundledNames = ['shadow-workflow', 'shadow-implement', 'shadow-debug', 'shadow-review', 'shadow-research', 'shadow-release'];
 for (const name of bundledNames) assert(pack.files.some(file => file.path === `skills/${name}/SKILL.md`));
 assert(pack.files.some(file => file.path === 'docs/assets/context-flow-v7.2.png'));
@@ -56,6 +60,16 @@ assert(pack.files.some(file => file.path === 'docs/WORKSPACE.md'));
 assert(pack.files.some(file => file.path === 'docs/BRAND_ASSETS.md'), 'Bundled icon attribution and license must ship with the package');
 assert(!pack.files.some(file => /(^|\/)(tests|node_modules|work|outputs|\.git|\.env|\.npmrc)(\/|$)/.test(file.path)));
 assert(!pack.files.some(file => /(^|\/)(global|project-memory|memory-feedback|memory-annotations|feature-settings|activity-journal|workspace-directory)\.json$/.test(file.path)));
+assert(!pack.files.some(file => /(^|\/)(?:\.shadow-brain|\.aws|\.codex)(?:\/|$)|\.(?:sqlite|pem|key)$|(^|\/)\.env\./i.test(file.path)));
+if (process.argv.length === 3 && process.argv[2] === '--contents-only') {
+  console.log(JSON.stringify({
+    status: 'PASS', version: expected.version, files: pack.files.length, bytes: pack.size, integrity: pack.integrity,
+    checks: ['SHA-512 integrity', 'package allowlist', 'compiled modules and types', 'release notes and artwork'],
+    skipped: ['installation', 'consumer runtime'],
+  }, null, 2));
+  fs.rmSync(sandbox, { recursive: true, force: true });
+  process.exit(0);
+}
 fs.writeFileSync(path.join(consumer, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
 npm(['install', '--prefix', consumer, '--ignore-scripts', '--no-audit', '--no-fund', tarball]);
 const installed = path.join(consumer, 'node_modules', '@theihtisham', 'agent-shadow-brain');

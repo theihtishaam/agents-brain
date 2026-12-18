@@ -1,3 +1,5 @@
+import { RECALL_CLIENT } from './brain-hub-recall.js';
+import { RELAY_CLIENT } from './brain-hub-relay.js';
 import { BRAIN_HUB_DIRECTORY } from './brain-hub-directory.js';
 import { BRAIN_HUB_OVERVIEW_EVIDENCE } from './brain-hub-overview-evidence.js';
 import { BRAIN_HUB_HANDOFF } from './brain-hub-handoff.js';
@@ -33,7 +35,32 @@ function trace(values){
   if(values.length<2)return '';
   const max=Math.max(...values,1);
   const points=values.map((value,index)=>(2+index*62/(values.length-1))+','+(22-value*19/max));
-  return '<svg class="metric-trace cyan" viewBox="0 0 66 26" aria-hidden="true"><path d="M'+points.join(' L')+'" fill="none" stroke="currentColor" stroke-width="1.25"/></svg>';
+  return '<svg class="mini-chart" viewBox="0 0 66 26" role="img" aria-label="Recent request durations"><title>Recent durations in milliseconds • '+esc(values.join(', '))+'</title><path d="M'+points.join(' L')+' L64 25 L2 25Z" fill="currentColor" opacity=".12"/><path d="M'+points.join(' L')+'" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+}
+function memoryDays(){
+  const days=arr(state.growth?.memory?.days).slice(-14);
+  if(!days.length)return '';
+  const max=Math.max(1,...days.map(day=>day.retained));
+  const bars=days.map((day,i)=>{
+    const h=day.retained?Math.max(2,32*day.retained/max):1;
+    return '<rect x="'+(i*7)+'" y="'+(34-h)+'" width="4.6" height="'+h+'" rx="1.5" opacity="'+(day.retained?1:.26)+'"/>';
+  }).join('');
+  return '<svg viewBox="0 0 98 36" class="mini-chart" fill="currentColor" role="img" aria-label="Daily retained memories over '+days.length+
+    ' days"><title>'+esc(days.map(day=>day.date+' · '+day.retained).join(', '))+'</title>'+bars+'</svg>';
+}
+function readiness(feed){
+  if(!feed||feed.reason||!feed.items.length)return '';
+  const ready=feed.items.filter(row=>!relayGaps(row).length).length;
+  const ratio=Math.round(100*ready/feed.items.length),label=ready+' of '+feed.items.length+' have evidence and a next step';
+  return '<svg viewBox="0 0 48 48" class="mini-chart mini-ring" role="img" aria-label="'+label+'"><title>'+label+'</title>'+
+    '<circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-opacity=".16" stroke-width="4"/>'+
+    '<circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="4" pathLength="100" stroke-linecap="round" stroke-dasharray="'+ratio+' 100" transform="rotate(-90 24 24)"/>'+
+    '<text x="24" y="28" text-anchor="middle" font-size="12" font-weight="600" fill="currentColor">'+ratio+'%</text></svg>';
+}
+function budgetMeter(pack){
+  if(!pack||!pack.tokenBudget)return '';
+  const used=Math.max(0,Math.min(100,100*pack.estimatedTokens/pack.tokenBudget));
+  return '<svg viewBox="0 0 100 7" class="mini-budget" aria-hidden="true"><rect x="0" y="2" width="100" height="3" rx="1.5" fill="currentColor" opacity=".18"/><rect x="0" y="2" width="'+used+'" height="3" rx="1.5" fill="currentColor"/></svg>';
 }
 function telemetryStrip(){
   const measured=state.events.filter(event=>event.source==='measured'&&event.kind==='tool-end');
@@ -44,10 +71,17 @@ function telemetryStrip(){
   const tokenReport=usageTotals(arr(state.usage?.receipts)).pairedTokens;
   const count=state.errors.usage||state.connection==='offline'?'Unavailable':tokenReport.known?fmt(tokenReport.total):'Not reported';
   const coverage=fmt(tokenReport.known)+' of '+fmt(tokenReport.receipts)+' retained reports include input and output';
-  return '<dl class="strip"><div class="metric"><dt>Project memories</dt><dd class="mono cyan">'+fmt(memories)+'</dd><small>'+esc(scopeName())+'</small></div>'+
-    '<div class="metric">'+trace(durations.slice(-16))+'<dt>Measured tool returns</dt><dd class="mono">'+(state.live?fmt(measured.length):'Unavailable')+'</dd><small>'+esc(state.errors.telemetry?'Activity unavailable':state.live?fmt(observed.size)+' tool labels in recent activity':'Activity display off')+'</small></div>'+
-    '<div class="metric"><dt>Reported tokens · input + output</dt><dd class="mono">'+count+'</dd><small>'+esc(state.usage?coverage:'Waiting for host reports')+'</small></div>'+
-    '<div class="metric"><dt>Context preview in this tab</dt><dd class="mono pink">'+(pack?fmt(pack.estimatedTokens)+' / '+fmt(pack.tokenBudget):'No preview yet')+'</dd><small>'+esc(pack?arr(state.context.entries).length+' selected memories':'Build a preview in Context')+'</small></div></dl>';
+  const metric=(icon,title,value,caption,detail='')=>'<div class="metric"><dt>'+hubIcon(icon)+
+    '<button class="metric-title" type="button" data-view="'+icon+'">'+esc(title)+'</button></dt><dd>'+esc(value)+(icon!=='context'?detail:'')+'</dd><small>'+esc(caption)+'</small>'+(icon==='context'?detail:'')+'</div>';
+  const feed=activeRelay();
+  return '<dl class="strip">'+
+    metric('knowledge','Project memories',fmt(memories),'Saved in '+scopeName(),memoryDays())+
+    metric('usage','Tool results',state.live?fmt(measured.length):'Off',state.errors.telemetry?'Activity unavailable':state.live?fmt(observed.size)+' tools in recent activity':'Activity display off',trace(durations.slice(-16)))+
+    (local&&!tokenReport.known?metric('relay','Shared handoffs',feed?(feed.reason?'Off':fmt(feed.items.length)):'—',
+      !feed?'Checking permissions':feed.reason?'Session relay inactive':feed.items.length?fmt(feed.items.filter(row=>!relayGaps(row).length).length)+' with evidence and next step':'No unfinished work',readiness(feed)):
+      metric('models','Reported tokens',count,coverage))+
+    (local&&!pack?metric('context','Context limit',fmt(state.policy?.policy.context.maxTokens),'Estimated tokens per request'):
+      metric('context','Context preview',pack?fmt(pack.estimatedTokens)+' / '+fmt(pack.tokenBudget):'No preview yet',pack?fmt(arr(state.context.entries).length)+(arr(state.context.entries).length===1?' selected memory':' selected memories'):'Build a preview in Context',budgetMeter(pack)))+'</dl>';
 }
 function rail(){
   const graph=arr(state.graph?.nodes);
@@ -115,15 +149,19 @@ function overviewPage(){
   const event=displayEvent();
   const pack=state.context?.budget;
   const compare=state.comparison;
-  const topology=local?'<div class="observatory">'+agentDock()+growthSide()+'</div>':agentDock();
+  const topology=local?'<div class="observatory">'+agentDock()+relayInbox()+'</div>':agentDock();
   const preview=overviewEvidencePanel();
   const hasBrainData=(state.graph?.totalMemories??state.growth?.memory?.retained??0)>0||currentDockConnections().length>0;
   const contextBody=pack?'<div class="panel-body stack">'+contextBudget(state.context,state.contextInput??{})+
     (compare?'<p class="small muted">Legacy '+fmt(contextBytes(compare.legacy))+' bytes · Adaptive '+fmt(contextBytes(compare.adaptive))+' bytes</p>':'')+
     view('context','Open context pack')+'</div>':empty('No context pack built','Build a pack to inspect size, sources, and selection reasons.',view('context','Build context pack'));
-  return heading('Brain control room','Explore stored memories, inspect tool exchanges, and connect your project.',action('pause',state.motionPaused?'Resume motion':'Pause motion','','id="pause-motion" '+(reduced.matches?'disabled':''))+view('setup','Connection setup'))+
-    (local?'<div id="workspace-nav">'+workspaceNav()+'</div>':'')+telemetryStrip()+(hasBrainData?topology+preview:preview+topology)+signalMonitor()+'<div class="control-grid">'+rail()+graphMarkup()+'<section class="panel inspect" id="inspector" tabindex="-1" aria-label="Record inspector">'+inspectorBody()+'</section></div><div class="lower">'+panel('Context efficiency',contextBody,chip('Estimates','pink'))+
-    panel('Activity journal','<div class="replay"><label for="replay" class="small muted">Seek record</label><input id="replay" type="range" min="0" max="'+Math.max(0,state.events.length-1)+'" value="'+Math.max(0,state.events.indexOf(event))+'" '+(state.events.length?'':'disabled')+'><output class="mono small" id="event-time">'+esc(event?time(event.timestamp):state.replayExpired?'Expired':'—')+'</output>'+action('live','Latest','','id="return-live" '+(state.replayId?'':'hidden'))+'</div><div class="timeline" id="timeline">'+timelineMarkup()+'</div>', '<span id="journal-state">'+chip(state.replayId?(state.replayExpired?'Replay expired':'Replay'):state.live?'Recorded activity':'Activity unavailable',state.replayId?'amber':'cyan')+'</span>')+'</div>';
+  return heading('Overview','Monitor agent activity and pick up shared work.',(local?view('recall','Brain controls'):'')+action('pause',state.motionPaused?'Resume motion':'Pause motion','','id="pause-motion" '+(reduced.matches?'disabled':''))+btn('Connect agent','data-view="setup"','primary'))+
+    (local?'<div id="workspace-nav">'+workspaceNav()+'</div>':'')+layoutOverview({
+      metrics:telemetryStrip(),agents:topology,growth:local?growthSide():'',evidence:preview,signals:signalMonitor(),
+      graph:'<div class="control-grid">'+rail()+graphMarkup()+'<section class="panel inspect" id="inspector" tabindex="-1" aria-label="Record inspector">'+inspectorBody()+'</section></div>',
+      history:'<div class="lower">'+panel('Context efficiency',contextBody,chip('Estimates','pink'))+
+    panel('Activity journal','<div class="replay"><label for="replay" class="small muted">Seek record</label><input id="replay" type="range" min="0" max="'+Math.max(0,state.events.length-1)+'" value="'+Math.max(0,state.events.indexOf(event))+'" '+(state.events.length?'':'disabled')+'><output class="mono small" id="event-time">'+esc(event?time(event.timestamp):state.replayExpired?'Expired':'—')+'</output>'+action('live','Latest','','id="return-live" '+(state.replayId?'':'hidden'))+'</div><div class="timeline" id="timeline">'+timelineMarkup()+'</div>', '<span id="journal-state">'+chip(state.replayId?(state.replayExpired?'Replay expired':'Replay'):state.live?'Recorded activity':'Activity unavailable',state.replayId?'amber':'cyan')+'</span>')+'</div>'
+    },hasBrainData);
 }
 function updateOverviewLive(){
   const timeline=$('timeline'),range=$('replay');
@@ -148,6 +186,7 @@ function updateOverviewLive(){
   $('event-time').textContent=event?time(event.timestamp):state.replayExpired?'Expired':'—';
   $('return-live').hidden=!state.replayId;
   $('journal-state').innerHTML=chip(state.replayId?(state.replayExpired?'Replay expired':'Replay'):state.live?'Recorded activity':'Activity unavailable',state.replayId?'amber':'cyan');
+  updateRelayInbox();
   const strip=$('main').querySelector('.strip');if(strip)strip.outerHTML=telemetryStrip();
   if(state.inspector==='event'&&!$('inspector').matches(':focus-within'))renderInspector();
   const pause=$('pause-motion');pause.textContent=state.motionPaused?'Resume motion':'Pause motion';pause.disabled=reduced.matches;
@@ -165,6 +204,8 @@ ${BRAIN_HUB_DIRECTORY}
 ${BRAIN_HUB_OVERVIEW_EVIDENCE}
 ${BRAIN_HUB_HANDOFF}
 ${BRAIN_HUB_CONTROLS}
+${RELAY_CLIENT}
+${RECALL_CLIENT}
 ${BRAIN_HUB_MANAGED_SKILLS}
 ${BRAIN_HUB_CONNECTIONS}
 function setupPage(){
@@ -184,5 +225,5 @@ function setupPage(){
   return heading('Workspace setup','Manage host connections, project access, and features.',action('refresh','Refresh checks'))+
     workspaceConnections()+projectControls()+managedSkillControls()+settings;
 }
-const views={overview:overviewPage,workspaces:workspacesPage,files:filesPage,sessions:sessionsPage,context:contextPage,models:modelsPage,usage:usagePage,setup:setupPage,knowledge:knowledgePage,room:roomPage,learning:learningPage};
+const views={recall:recallPage,relay:relayPage,overview:overviewPage,workspaces:workspacesPage,files:filesPage,sessions:sessionsPage,context:contextPage,models:modelsPage,usage:usagePage,setup:setupPage,knowledge:knowledgePage,room:roomPage,learning:learningPage};
 ` + BRAIN_HUB_PROJECT_VIEWS + BRAIN_HUB_ACTIONS;

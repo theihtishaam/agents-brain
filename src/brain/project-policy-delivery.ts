@@ -1,3 +1,4 @@
+import { limitsFor, screenMemories } from './recall-controls.js';
 import type { GlobalBrain } from './global-brain.js';
 import type { ContextAssemblyOptions } from './context-assembly.js';
 import type { MemoryAnnotationSnapshot } from './memory-annotations.js';
@@ -38,11 +39,24 @@ export function withoutHiddenAnnotations(annotations: MemoryAnnotationSnapshot, 
   };
 }
 
-export function enforceProjectContext(root: string, brain: GlobalBrain, policy: ProjectPolicy, options: ContextAssemblyOptions): ContextAssemblyOptions {
+export function enforceProjectContext(root: string, brain: GlobalBrain, policy: ProjectPolicy, options: ContextAssemblyOptions, excludeActor?: string, tool?: string,
+  onConflicts?: (pairs: [string, string][]) => void): ContextAssemblyOptions {
   const hidden = options.features?.contextAssembly === false ? new Set<string>() : hiddenProjectMemories(root, brain, options.projectId, policy);
-  const shareCheckpoints = options.features?.checkpointContext !== false && options.features?.contextAssembly !== false && policy.participationEnabled !== false;
-  return { ...options, ...(shareCheckpoints ? { findContinuation: (terms: string[]) => new ProjectSessions(root, brain, undefined, policy).relatedHandoff(terms) } : {}),
-    tokenBudget: Math.min(options.tokenBudget ?? 2000, policy.context.maxTokens),
-    maxEntries: Math.min(options.maxEntries ?? 12, policy.context.maxEntries), includeCrossProject: false,
-    excludeIds: hidden, policy: { revision: policy.revision, ...policy.context, hiddenMemories: hidden.size } };
+  const limits = limitsFor(policy.recall, policy.context, tool);
+  const selection = policy.recall && options.features?.contextAssembly !== false
+    ? screenMemories(brain, options.projectId, hidden, options.annotations, policy.recall) : undefined;
+  // Only the local operator's preview asks for pairs. Never add withheld identifiers to a context pack.
+  if (selection?.pairs.length) onConflicts?.(selection.pairs);
+  const shareCheckpoints = limits.handoffs && options.features?.checkpointContext !== false && options.features?.contextAssembly !== false && policy.participationEnabled !== false;
+  const continuation = !shareCheckpoints ? {} : policy.relay
+    ? { findRelay: (terms: string[]) => new ProjectSessions(root, brain, undefined, policy)
+      .relay(terms, excludeActor) }
+    : { findContinuation: (terms: string[]) => new ProjectSessions(root, brain, undefined, policy).relatedHandoff(terms) };
+  return { ...options, ...continuation,
+    ...(policy.recall?.tests ? { linkTests: true } : {}),
+    ...(policy.recall?.diversify ? { diversify: true } : {}),
+    tokenBudget: Math.min(options.tokenBudget ?? 2000, limits.maxTokens),
+    maxEntries: Math.min(options.maxEntries ?? 12, limits.maxEntries), includeCrossProject: false,
+    excludeIds: selection?.blocked ?? hidden, policy: { revision: policy.revision, ...policy.context, hiddenMemories: hidden.size,
+      ...(selection ? { screening: selection.counts } : {}) } };
 }

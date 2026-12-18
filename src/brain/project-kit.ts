@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { inspectProject, type ProjectProfile } from './project-kit-inspection.js';
 import { ensureProjectDirectory, projectLocalPath, projectRoot, ProjectKitError, readProjectFile } from './project-kit-paths.js';
 import { WORKFLOW_TARGETS, type WorkflowTarget } from './workflow-skills.js';
-import { matchesFileIdentity } from './file-identity.js';
+import { matchesFileIdentity, publishNewFile } from './file-identity.js';
 
 export { inspectProject, type ProjectProfile } from './project-kit-inspection.js';
 export { ensureProjectDirectory, projectLocalPath, projectRoot, ProjectKitError } from './project-kit-paths.js';
@@ -213,8 +213,8 @@ export function replaceProjectFile(root: string, relative: string, content: stri
       if (!before || sha(before) !== expectedHash) throw new ProjectKitError('PROJECT_KIT_STALE_PLAN', 'A managed file changed during application.');
       fs.renameSync(temporary, filename);
     } else {
-      // Linking a prepared sibling creates the destination exclusively without clobbering an intervening file.
-      fs.linkSync(temporary, filename);
+      // A concurrent creator keeps its own file.
+      publishNewFile(temporary, filename, content);
     }
   } finally {
     try { fs.unlinkSync(temporary); } catch (error) {

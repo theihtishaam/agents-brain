@@ -1,5 +1,6 @@
+import { publishNewDatabase } from './file-identity.js';
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, linkSync, lstatSync, openSync, unlinkSync } from 'node:fs';
+import { closeSync, lstatSync, openSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ensureProjectDirectory, projectLocalPath } from './project-kit-paths.js';
@@ -95,8 +96,7 @@ export class ModelUsageStore {
         db.prepare('INSERT INTO usage_meta VALUES(?,1,0)').run(this.projectId);
         db.exec('COMMIT');
       } finally { db.close(); }
-      try { linkSync(temporary, filename); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+      publishNewDatabase(temporary, filename);
     } finally { unlinkSync(temporary); }
   }
 

@@ -188,16 +188,25 @@ try {
   assert.equal(roomState.artifacts[0].sha256, fixtureDigest);
   await roomAction({ kind: 'accept', artifactId });
   await roomAction({ kind: 'outcome', taskId, artifactId, result: 'pass', check: 'Colour evidence accepted', evidence: 'Private fixture outcome evidence sentinel' });
-  const observed = await listDirectory(foreignB, primary.projectId);
+  // The stdio server reports presence separately from tools/list. Allow the existing
+  // bounded startup retries to finish if two connections created the store together.
+  const connectionCount = row => row?.hosts?.reduce((total, host) => total + host.connections, 0);
+  const expected = [2, 1, 1];
+  const snapshots = [];
+  let observed;
+  for (const delay of [0, 100, 300, 900, 500]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    observed = await listDirectory(foreignB, primary.projectId);
+    const counts = [primary, foreignB, foreignC].map(portal => connectionCount(rowFor(observed, portal)));
+    snapshots.push(counts);
+    if (counts.every((count, i) => count === expected[i])) break;
+  }
+  assert.deepEqual(snapshots.at(-1), expected, 'Presence during startup: ' + JSON.stringify(snapshots));
   assert.equal(observed.total, 3);
   const active = rowFor(observed, primary);
   assert.deepEqual(active.progress, { completed: 1, total: 2 });
   assert.equal(active.latestOutcome.result, 'pass');
   assert.equal(active.latestOutcome.provenance, 'user-report');
-  assert.equal(active.hosts.reduce((sum, host) => sum + host.connections, 0), 2);
-  for (const foreign of [foreignB, foreignC]) {
-    assert.equal(rowFor(observed, foreign).hosts.reduce((sum, host) => sum + host.connections, 0), 1);
-  }
   assert.deepEqual(active.sessions.map(session => session.title).sort(), ['Continue hardware review', 'Inspect cupboard finish']);
   const report = active.sessions.find(session => session.id === opened.session.id);
   assert.equal(report.phase, 'verify');
@@ -283,7 +292,7 @@ try {
       requestArgumentBytes: requestReceipt.argumentBytes, returnedTextBytes: deliveredReceipt.resultTextBytes, returnedMemoryIds: 1 },
     exactHistory: { crossClientRead: true, recoveredByAnotherClientAfterRestart: true, preservedUnicodeWhitespace: true, duplicateReplayStoredOnce: true, survivedRestart: true, unrelatedBriefExcluded: true, foreignProjectBlocked: true },
     handoff: { taskDiscoveryMatched: true, automaticBriefMatched: true, approachAndConstraintsInherited: true, savedCheckpoints: 1, resumedByAnotherClient: 1, checkpointDigestMatched: true, foreignReadsDenied: 1, persistedAfterRestart: true },
-    portfolio: { visibleBeforeForget: observed.total, observedConnectionsByWorkspace: [2, 1, 1], reportedSessions: active.sessions.length,
+    portfolio: { visibleBeforeForget: observed.total, observedConnectionsByWorkspace: snapshots.at(-1), presenceSamples: snapshots.length, reportedSessions: active.sessions.length,
       completedTasks: active.progress.completed, totalTasks: active.progress.total, latestOutcome: active.latestOutcome.result,
       acceptedArtifactDigestMatched: true, reportedPhase: report.phase, modelReceiptMatched: true, privateTextFieldsExposed: 0, persistedAfterRestart: true },
     controls: { policyDisableBlockedBrief: true, portfolioDetailsHiddenWhileDisabled: true, visibleAfterForget: afterForget.total,

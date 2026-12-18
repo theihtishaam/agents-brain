@@ -63,7 +63,7 @@ export const SESSION_MCP_TOOLS = {
     },
   },
   session_recover: {
-    description: 'Continue previously shared work without a current checkpoint. Provide the source revision from session_list. The linked session can include bounded shared-update excerpts and a pointer to exact history. Use exactTranscript=true with hostSessionId to enroll the new session.',
+    description: 'Continue previously shared work without a current checkpoint. Supply expectedRevision. For a session relay note, also pass its noteId to recover just that note with prior decisions and constraints. The linked session can include bounded shared-update excerpts and a pointer to exact history. Use exactTranscript=true with hostSessionId to enroll the new session.',
     input: recover, readOnly: false,
     run: (sessions: ProjectSessions, raw: unknown, actor: SessionActor) => {
       const { sessionId, ...input } = sessionInput(recover, raw);

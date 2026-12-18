@@ -10,6 +10,8 @@ export const CLIENT_CAPABILITIES = Object.freeze([
   { id: 'claude-code', label: 'Claude Code', target: 'claude-code', docs: 'https://code.claude.com/docs/en/mcp' },
   { id: 'opencode', label: 'OpenCode', target: 'opencode', docs: 'https://opencode.ai/docs/mcp-servers/' },
   { id: 'deepseek-harness', label: 'DeepSeek Harness', target: 'deepseek-harness', docs: 'https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md' },
+  { id: 'kilo-code', label: 'Kilo Code', target: 'portable', docs: 'https://kilo.ai/docs/automate/mcp/using-in-kilo-code' },
+  { id: 'cline', label: 'Cline', target: 'portable', docs: 'https://docs.cline.bot/mcp/mcp-overview' },
   { id: 'portable', label: 'Other compatible clients', target: 'portable', docs: 'https://modelcontextprotocol.io/specification/2025-06-18/basic/transports' },
 ] as const);
 
@@ -67,7 +69,7 @@ export function inspectClientIntegrations(options: { projectDir?: string; brain?
       detail: health?.lastError ? 'Storage reports ' + health.lastError.code + '.' : health?.initialized ? 'Store initialized; ' + health.pendingOperations + ' pending operations.' : 'Not initialized in this process. No read success is claimed.' },
     { id: 'stdio', label: 'MCP transport', status: 'pass', detail: 'Standalone memory/workflow stdio service is included. This is capability information, not a connected-client claim.', command: 'shadow-brain mcp --stdio' },
   ];
-  const result = { checkedAt: new Date().toISOString(), version: '7.25.0', checks, agents };
+  const result = { checkedAt: new Date().toISOString(), version: '7.26.0', checks, agents };
   return { ...result, diagnostics: JSON.stringify({ version: result.version, checkedAt: result.checkedAt, node: process.versions.node,
     checks, agents: agents.map(({ id, installation, presentSkills, totalSkills }) => ({ id, installation, presentSkills, totalSkills })) }, null, 2) };
 }

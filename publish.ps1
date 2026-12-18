@@ -1,13 +1,14 @@
-# publish.ps1 - one-click npm publish for @theihtisham/agent-shadow-brain
-#
-# Usage (from PowerShell, in the project root):
-#   powershell -ExecutionPolicy Bypass -File .\publish.ps1
-
+# Run from PowerShell with ./publish.ps1 after npm ci.
+# The last step asks for confirmation before uploading to the public registry.
 $ErrorActionPreference = 'Stop'
-
-# Move to project root
-$here = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
-Set-Location $here
+Set-Location -LiteralPath $PSScriptRoot
+$npmExecutable = if ($env:OS -eq 'Windows_NT') { 'npm.cmd' } else { 'npm' }
+$registry = 'https://registry.npmjs.org/'
+function Invoke-ReleaseNpm {
+  param([string[]] $Arguments)
+  & $npmExecutable @Arguments
+  if ($LASTEXITCODE -ne 0) { throw "npm $($Arguments[0]) failed. Release stopped." }
+}
 
 # Read package.json
 $pkgJson = Get-Content package.json -Raw | ConvertFrom-Json
@@ -20,159 +21,54 @@ Write-Host "  Publish $name@$version to npm" -ForegroundColor Cyan
 Write-Host "===========================================================" -ForegroundColor Cyan
 Write-Host ""
 
-# Step 1 - login check
+# Step 1 - Check against the same registry used for publication.
 Write-Host "[1/6] Checking npm login..." -ForegroundColor Cyan
-$who = $null
-try { $who = (npm whoami 2>$null).Trim() } catch {}
-
-if (-not $who) {
-  Write-Host "  Not logged in. Opening browser..." -ForegroundColor Yellow
-  Write-Host "  (If 2FA is on, keep your authenticator app ready.)" -ForegroundColor Yellow
-  Write-Host ""
-  npm login
-  if ($LASTEXITCODE -ne 0) {
-    Write-Host "  Login failed." -ForegroundColor Red
-    exit 1
-  }
-  $who = (npm whoami).Trim()
-}
-Write-Host "  OK - logged in as: $who" -ForegroundColor Green
-
+$who = Invoke-ReleaseNpm -Arguments @('whoami', '--registry', $registry)
+Write-Host "  Logged in as $who"
 if ($who -ne 'theihtisham') {
-  Write-Host ""
-  Write-Host "  Warning: logged in as '$who', not 'theihtisham'." -ForegroundColor Yellow
-  $continue = Read-Host "  Continue anyway? (yes/no)"
-  if ($continue -ne 'yes') {
-    Write-Host "  Aborted." -ForegroundColor Red
-    exit
-  }
+  $continue = Read-Host "Another account is signed in. Publish as $who? (yes/no)"
+  if ($continue -ne 'yes') { return }
 }
 
-# Step 2 - check live version
-Write-Host ""
-Write-Host "[2/6] Checking what's already live on npm..." -ForegroundColor Cyan
-$livever = $null
-try { $livever = (npm view $name version 2>$null).Trim() } catch {}
-
-if ($livever) {
-  Write-Host "  Currently live on npm: $livever" -ForegroundColor Yellow
-  if ($livever -eq $version) {
-    Write-Host ""
-    Write-Host "  Version $version is ALREADY published." -ForegroundColor Red
-    Write-Host "  You cannot publish over an existing version." -ForegroundColor Red
-    Write-Host ""
-    Write-Host "  Options:" -ForegroundColor Yellow
-    Write-Host "    patch = bump to next patch (e.g. 6.0.1)" -ForegroundColor Gray
-    Write-Host "    minor = bump to next minor (e.g. 6.1.0)" -ForegroundColor Gray
-    Write-Host "    major = bump to next major (e.g. 7.0.0)" -ForegroundColor Gray
-    Write-Host ""
-    $bump = Read-Host "  Bump type (patch/minor/major) or 'abort'"
-    if ($bump -eq 'patch' -or $bump -eq 'minor' -or $bump -eq 'major') {
-      npm version $bump --no-git-tag-version
-      $pkgJson = Get-Content package.json -Raw | ConvertFrom-Json
-      $version = $pkgJson.version
-      Write-Host "  OK - bumped to $version" -ForegroundColor Green
-    } else {
-      Write-Host "  Aborted." -ForegroundColor Red
-      exit
-    }
-  } else {
-    Write-Host "  OK - local $version is newer than $livever, will publish." -ForegroundColor Green
-  }
-} else {
-  Write-Host "  No existing version found (first publish or npm hiccup)." -ForegroundColor Yellow
-}
+# Step 2 - Version changes also need a matching CLI, lockfile and release notes.
+Write-Host "[2/6] Checking versions..." -ForegroundColor Cyan
+$versions = (Invoke-ReleaseNpm -Arguments @('view', $name, 'versions', '--json', '--registry', $registry)) -join [Environment]::NewLine | ConvertFrom-Json
+$latest = Invoke-ReleaseNpm -Arguments @('view', $name, 'version', '--registry', $registry)
+if (!$versions -or !$latest) { throw 'Could not verify the published versions.' }
+if ($versions -contains $version) { throw "$name@$version has already been published." }
+if ([version]$version -le [version]$latest) { throw "The release must be newer than $latest." }
+if (!(Test-Path -LiteralPath "docs/launch/RELEASE_NOTES_v$version.md")) { throw 'Missing release notes.' }
+if (!(Test-Path -LiteralPath 'node_modules/typescript/bin/tsc')) { throw 'Install the locked dependencies with npm ci first.' }
 
 # Step 3 - build
 Write-Host ""
 Write-Host "[3/6] Building..." -ForegroundColor Cyan
-npm run build
-if ($LASTEXITCODE -ne 0) {
-  Write-Host "  Build failed." -ForegroundColor Red
-  exit 1
-}
-if (-not (Test-Path "dist\cli.js") -or -not (Test-Path "dist\index.js")) {
-  Write-Host "  Missing dist/cli.js or dist/index.js after build." -ForegroundColor Red
-  exit 1
-}
-Write-Host "  OK - dist/cli.js + dist/index.js both present" -ForegroundColor Green
+Invoke-ReleaseNpm -Arguments @('run', 'build')
+$cliVersion = & node dist/cli.js --version
+if ($LASTEXITCODE -ne 0 -or $cliVersion -ne $version) { throw 'Built CLI version mismatch.' }
 
-# Step 4 - tests
-Write-Host ""
-Write-Host "[4/6] Running tests..." -ForegroundColor Cyan
-npm test
-if ($LASTEXITCODE -ne 0) {
-  Write-Host ""
-  Write-Host "  Tests failed - aborting publish." -ForegroundColor Red
-  Write-Host "  Fix failing tests and re-run this script." -ForegroundColor Red
-  exit 1
-}
-Write-Host "  OK - all tests passed" -ForegroundColor Green
-
-# Step 5 - dry run
-Write-Host ""
-Write-Host "[5/6] Dry-run publish (nothing uploaded yet)..." -ForegroundColor Cyan
-npm publish --dry-run --access public
-if ($LASTEXITCODE -ne 0) {
-  Write-Host "  Dry-run failed." -ForegroundColor Red
-  exit 1
+# Step 4 - Check the source and the consumer installation.
+Write-Host "[4/6] Testing the release..." -ForegroundColor Cyan
+Invoke-ReleaseNpm -Arguments @('test')
+foreach ($suite in @('test:relay', 'test:workspace-memory', 'test:context-eval', 'test:package')) {
+  Invoke-ReleaseNpm -Arguments @('run', $suite)
 }
 
-Write-Host ""
-Write-Host "  -----------------------------------------------------------" -ForegroundColor Yellow
-Write-Host "   Review the file list above. Should NOT include:" -ForegroundColor Yellow
-Write-Host "     - node_modules/" -ForegroundColor Gray
-Write-Host "     - .env / .env.* / *.key / credentials*" -ForegroundColor Gray
-Write-Host "     - tests/, tools/, src/ (should be dist-only)" -ForegroundColor Gray
-Write-Host "   SHOULD include:" -ForegroundColor Yellow
-Write-Host "     - dist/**/*" -ForegroundColor Gray
-Write-Host "     - README.md, LICENSE, package.json" -ForegroundColor Gray
-Write-Host "  -----------------------------------------------------------" -ForegroundColor Yellow
-Write-Host ""
+# Step 5 - Check the final file list and metadata without uploading.
+Write-Host "[5/6] Reviewing the package..." -ForegroundColor Cyan
+Invoke-ReleaseNpm -Arguments @('pack', '--dry-run')
+$confirm = Read-Host "Publish $name@$version as $who to $registry with public access? Type 'yes' to continue"
+if ($confirm -ne 'yes') { Write-Host 'Aborted. Nothing uploaded.'; return }
 
-$confirm = Read-Host "Publish $name@$version to npm for real? Type 'yes' to continue"
-if ($confirm -ne 'yes') {
-  Write-Host "Aborted. Nothing uploaded." -ForegroundColor Red
-  exit
+# Step 6 - Keep the package's prepublishOnly checks enabled.
+Write-Host "[6/6] Publishing $name@$version..." -ForegroundColor Cyan
+Invoke-ReleaseNpm -Arguments @('publish', '--access', 'public', '--registry', $registry)
+foreach ($delay in @(3, 7, 15)) {
+  Start-Sleep -Seconds $delay
+  $live = & $npmExecutable view $name version --registry $registry
+  if ($LASTEXITCODE -eq 0 -and $live -eq $version) {
+    Write-Host "Verified $name@$version at https://www.npmjs.com/package/$name" -ForegroundColor Green
+    return
+  }
 }
-
-# Step 6 - real publish
-Write-Host ""
-Write-Host "[6/6] Publishing for real..." -ForegroundColor Cyan
-npm publish --access public
-if ($LASTEXITCODE -ne 0) {
-  Write-Host ""
-  Write-Host "  Publish failed." -ForegroundColor Red
-  Write-Host "  Common causes:" -ForegroundColor Yellow
-  Write-Host "    - 2FA required: re-run with OTP ready" -ForegroundColor Gray
-  Write-Host "    - Version already exists: bump version and retry" -ForegroundColor Gray
-  Write-Host "    - Not logged in as owner: run 'npm whoami'" -ForegroundColor Gray
-  exit 1
-}
-
-# Verify
-Write-Host ""
-Write-Host "Verifying publish..." -ForegroundColor Cyan
-Start-Sleep -Seconds 3
-$ver = $null
-try { $ver = (npm view $name version 2>$null).Trim() } catch {}
-
-Write-Host ""
-if ($ver -eq $version) {
-  Write-Host "===========================================================" -ForegroundColor Green
-  Write-Host "  SHIPPED - $name@$version" -ForegroundColor Green
-  Write-Host "  https://www.npmjs.com/package/$name" -ForegroundColor Green
-  Write-Host "===========================================================" -ForegroundColor Green
-  Write-Host ""
-  Write-Host "Test the install on a clean shell:" -ForegroundColor Cyan
-  Write-Host "  npx $name@latest attach-all" -ForegroundColor Gray
-  Write-Host ""
-  Write-Host "Next steps:" -ForegroundColor Cyan
-  Write-Host "  1. Create GitHub Release v$version and attach the video" -ForegroundColor Gray
-  Write-Host "  2. Follow docs/launch/LAUNCH_CHECKLIST.md" -ForegroundColor Gray
-  Write-Host ""
-} else {
-  Write-Host "  Publish returned success but npm view shows: $ver" -ForegroundColor Yellow
-  Write-Host "  (npm CDN can take 30-60s to propagate - check in a minute.)" -ForegroundColor Yellow
-  Write-Host "  Check manually: https://www.npmjs.com/package/$name" -ForegroundColor Yellow
-}
+Write-Warning 'Publish returned success. The latest tag is still unconfirmed. Check the registry before retrying.'

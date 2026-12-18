@@ -1,3 +1,4 @@
+import type { SessionMessage } from './project-session-contract.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -264,6 +265,12 @@ export class HubStore {
     }
     if (!page.length && rows.length) throw new Error('Stored session message exceeds its byte limit.');
     return { rows: page.reverse(), more: rows.length > page.length };
+  }
+
+  /** Select a note directly so ordinary chat turns never displace it or enter the relay. */
+  latestSessionNote(sessionId: string) {
+    const row = this.active().prepare("SELECT data FROM hub_rows WHERE kind='session-messages' AND scope=? AND json_extract(data,'$.role')='note' ORDER BY rowid DESC LIMIT 1").get(sessionId);
+    return row ? JSON.parse(row.data as string) as SessionMessage : undefined;
   }
 
   sessionCheckpointSummaries(sessionId: string) {

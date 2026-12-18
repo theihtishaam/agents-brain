@@ -7,6 +7,13 @@ import { ProjectFeedbackStore, type ProjectFeedbackCommand } from './brain/proje
 
 export function registerProjectCommands(program: Command): void {
   const project = program.command('project').description('Workspace-local knowledge, observed project context, and tailored skills');
+  project.command('relay-hook').argument('[directory]', 'Trusted project root', process.cwd())
+    .requiredOption('--target <client>', 'codex or claude-code')
+    .description('Read a UserPromptSubmit event from stdin and return matching shared progress without storing the prompt')
+    .action(async (directory, options) => {
+      const { runRelayHook } = await import('./brain/relay-hook.js');
+      await runRelayHook(directory, options.target);
+    });
   project.command('register').argument('<directory>', 'Existing project directory')
     .option('--name <name>', 'Display name in the local workspace directory')
     .description('List this project in the local dashboard without importing its memory or changing its files')
@@ -25,18 +32,8 @@ export function registerProjectCommands(program: Command): void {
     .option('--port <number>', 'Loopback port; 0 selects an available port', '0')
     .description('Open the persistent local project portal without providers or a global memory store')
     .action(async (directory, opts) => {
-      const { startProjectWorkspace } = await import('./dashboard/project-workspace.js');
-      const workspace = await startProjectWorkspace(directory, { port: Number(opts.port) });
-      console.log('Agent Shadow Brain 7.25.0 · PROJECT WORKSPACE');
-      console.log('Project: ' + workspace.root);
-      console.log('Memory: ' + workspace.storagePath);
-      console.log('Brain Hub: ' + workspace.url + '/hub');
-      console.log('Memory workspace: ' + workspace.url + '/workspace');
-      console.log('Live view: ' + workspace.url + '/live');
-      console.log('Restart from this project: shadow-brain project workspace . --port ' + new URL(workspace.url).port);
-      console.log('Knowledge and skills stay in this project. Press Ctrl+C to stop; saved files are retained.');
-      const stop = () => { void workspace.close().then(() => process.exit(0), () => { console.error('Project shutdown failed; saved files were retained.'); process.exit(1); }); };
-      process.once('SIGINT', stop); process.once('SIGTERM', stop);
+      const { runProjectWorkspace } = await import('./dashboard/project-workspace.js');
+      await runProjectWorkspace(directory, Number(opts.port));
     });
   project.command('knowledge').argument('[directory]', 'Existing project directory', process.cwd())
     .requiredOption('--title <text>', 'Short title for this user-supplied knowledge')

@@ -30,6 +30,7 @@ import { ProjectPolicyError, ProjectPolicyStore, toolParticipates, type ProjectP
 import { WorkspaceConnections } from './workspace-connections.js';
 import { reportedHost } from './host-discovery.js';
 import { MCPPresenceStore, startMCPPresence } from './mcp-presence.js';
+import { limitsFor } from './recall-controls.js';
 import { enforceProjectContext, hiddenProjectMemories, withoutHiddenAnnotations } from './project-policy-delivery.js';
 import type { ProjectHubService } from './project-hub.js';
 import { ProjectHubError } from './project-hub-contract.js';
@@ -415,7 +416,7 @@ export class MCPServer {
     const brain = this.dependencies.brain ?? getGlobalBrain();
     await Promise.all([sabb.init(), causal.init(), collisions.init(), dream.init(), rep.init(), tokens.init(), formal.init(), airgap.init(), brain.init()]);
     return {
-      version: '7.25.0',
+      version: '7.26.0',
       modules: {
         sabb: sabb.getStats(),
         causal: causal.stats(),
@@ -517,7 +518,8 @@ export class MCPServer {
     const policy = this.readProjectPolicy();
     if (!policy) throw new TypeError('Use a project-local MCP recipe to inspect its controls.');
     return { revision: policy.revision, tool: this.reportedSessionTool, enabled: this.participates(policy),
-      context: policy.context, roles: policy.roles, note: 'Participation follows the project configuration label or the client label declared at initialization.' };
+      context: policy.context, relay: policy.relay ?? null,
+      ...(policy.recall ? { briefLimits: limitsFor(policy.recall, policy.context, this.reportedSessionTool) } : {}), roles: policy.roles, note: 'Participation follows the project configuration label or the client label declared at initialization.' };
   }
 
   private async handleGlobalStats(_params: Record<string, unknown>): Promise<unknown> {
@@ -585,7 +587,8 @@ export class MCPServer {
         ? new ProjectFeedbackStore(this.dependencies.projectDir!, brain).get() : undefined,
       annotations: features.contextAssembly ? memoryAnnotationsFor(brain).get() : undefined };
     const policy = this.readProjectPolicy();
-    return assembleContext(brain, policy ? enforceProjectContext(this.dependencies.projectDir!, brain, policy, requested) : requested);
+    return assembleContext(brain, policy ? enforceProjectContext(this.dependencies.projectDir!, brain, policy, requested,
+      this.reportedSessionTool + ':' + this.telemetrySession, this.reportedSessionTool) : requested);
   }
 
   private async handleMemoryEvidence(params: Record<string, unknown>): Promise<unknown> {
@@ -755,7 +758,7 @@ export class MCPServer {
         // Lightweight health endpoint for tool connectivity checks
         this.sendJSON(res, 200, {
           status: 'ok',
-          version: '7.25.0',
+          version: '7.26.0',
           uptime: process.uptime(),
           tools: Object.keys(this.toolHandlers).length,
         });
@@ -875,7 +878,7 @@ export class MCPServer {
           return this.makeResult(request.id, await getMemoryPrompt(params?.name, params?.arguments, brain,
             this.dependencies.settings ?? getFeatureSettings(),
             this.dependencies.localProject ? () => new ProjectFeedbackStore(this.dependencies.projectDir!, brain).get() : undefined,
-            policy ? options => enforceProjectContext(this.dependencies.projectDir!, brain, policy, options) : undefined));
+            policy ? options => enforceProjectContext(this.dependencies.projectDir!, brain, policy, options, this.reportedSessionTool + ':' + this.telemetrySession, this.reportedSessionTool) : undefined));
         }
 
         case 'tools/call': {
@@ -1124,7 +1127,7 @@ export class MCPServer {
       },
       serverInfo: {
         name: 'agent-shadow-brain',
-        version: '7.25.0',
+        version: '7.26.0',
         description: 'Cross-agent memory and safety layer for AI coding agents',
       },
       instructions: [
@@ -1457,7 +1460,7 @@ export class MCPServer {
   private async handleStatus(params: Record<string, unknown>): Promise<unknown> {
     const status = this.orchestrator.getStatus?.() || {};
     return {
-      version: '7.25.0',
+      version: '7.26.0',
       ...status,
     };
   }
@@ -1486,7 +1489,7 @@ export class MCPServer {
       const instance = (this.orchestrator as Record<string, unknown>)[mod.key];
       modules.push({
         name: mod.name,
-        version: '7.25.0',
+        version: '7.26.0',
         status: instance ? 'active' : 'idle',
       });
     }

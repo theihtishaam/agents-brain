@@ -55,6 +55,7 @@ function workspaceCounts(project){
 }
 function workspaceNav(){
   const data=state.directory,rows=arr(data?.workspaces);
+  if(!data||data.total<=1)return '';
   return '<div class="portfolio-nav"><div><strong>Workspaces</strong><span class="muted small"> '+(data?fmt(data.total)+' registered':'Local project directory')+'</span></div>'+
     '<div class="portfolio-chips">'+rows.slice(0,6).map(r=>{const {live}=workspaceCounts(r);return '<button type="button" data-open-workspace="'+esc(r.projectId)+'">'+
     '<i class="'+(live?'current':'')+'" aria-hidden="true"></i>'+esc(r.projectName)+'</button>';}).join('')+'</div>'+view('workspaces','All workspaces')+'</div>';

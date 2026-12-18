@@ -1,3 +1,4 @@
+import { rankRelay, relayItem, type RelayCandidate } from './session-relay.js';
 import { adaptiveQueryKeywords } from './context-retrieval.js';
 import { randomUUID } from 'node:crypto';
 import type { GlobalBrain } from './global-brain.js';
@@ -120,6 +121,53 @@ export class ProjectSessions {
   handoffs(raw: unknown) {
     const { query, limit } = sessionInput(handoffSearchInput, raw);
     return this.findHandoffs([...new Set(query?.toLowerCase().split(/\s+/u) ?? [])], limit, false);
+  }
+
+  /** One consistent SQLite snapshot, using only records already shared with the project. */
+  relay(terms?: string[], excludeActor?: string) {
+    const policy = this.policy;
+    const config = policy?.relay;
+    const empty = { ambiguous: false, items: [] };
+    if (!policy || !config || policy.participationEnabled === false) return empty;
+    return this.run(() => this.db.read(() => this.relaySnapshot(policy, terms, excludeActor)) ?? empty);
+  }
+
+  private relaySnapshot(policy: ProjectPolicy, terms?: string[], excludeActor?: string) {
+    const config = policy.relay!;
+    const now = this.now();
+    const rows = this.db.list<SessionRecord>('sessions');
+    const hidden = this.hiddenSessions(policy, rows);
+    const excluded = new Set<string>(new WorkspaceConnections(this.root, this.projectId).excludedHosts());
+    const allowed = (tool: string) => toolParticipates(policy, tool) && !excluded.has(toolPolicyLabel(tool));
+    // Do not indirectly relay a blocked host's checkpoint through its descendants.
+    for (const row of rows) {
+      if (!allowed(row.actor.tool) || row.native || row.sourceId || row.exactTranscript) hidden.add(row.id);
+    }
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const row of rows) if (row.resumedFrom && hidden.has(row.resumedFrom.sessionId) && !hidden.has(row.id)) {
+        hidden.add(row.id);
+        changed = true;
+      }
+    }
+    // Retire an old pointer after an authorized continuation finishes that exact checkpoint.
+    // A later write on the source, including a new note, makes it eligible again.
+    const finished = new Set(rows.flatMap(row => row.reportedStatus === 'completed' && row.resumedFrom && !hidden.has(row.id)
+      ? [row.resumedFrom.checkpointId] : []));
+    const candidates: RelayCandidate[] = [];
+    for (const row of rows) {
+      if (hidden.has(row.id) || row.reportedStatus === 'completed' || row.actor.id === excludeActor) continue;
+      const cp = row.latestCheckpointId ? this.checkpoint(row.id, row.latestCheckpointId) : undefined;
+      if (cp && cp.revision === row.revision && finished.has(cp.id)) continue;
+      const message = config.includeNotes && (cp?.revision !== row.revision || cp?.recovery?.relayNoteId)
+        ? this.db.latestSessionNote(row.id) : undefined;
+      const inherited = !cp && message && row.resumedFrom
+        ? this.checkpoint(row.resumedFrom.sessionId, row.resumedFrom.checkpointId) : undefined;
+      if ((cp && !allowed(cp.actor.tool)) || (inherited && !allowed(inherited.actor.tool))) continue;
+      const item = relayItem(row, cp, message, config, now, inherited);
+      if (item && allowed(item.sourceTool)) candidates.push({ item, goal: row.goal });
+    }
+    return rankRelay(candidates, terms);
   }
 
   relatedHandoff(terms: string[]) {
@@ -273,7 +321,7 @@ export class ProjectSessions {
       }
       else if (input.kind === 'message') {
         if (this.db.count('session-messages', id) >= SESSION_LIMITS.messages) capped('This session reached its retained message limit.');
-        this.db.put('session-messages', { id: randomUUID(), actor, role: input.role, text: input.text, createdAt }, id);
+        this.db.put('session-messages', { id: randomUUID(), actor, role: input.role, text: input.text, createdAt, revision: updated.revision }, id);
       } else {
         if (this.db.count('session-checkpoints', id) >= SESSION_LIMITS.checkpoints) capped('This session reached its retained checkpoint limit.');
         const { summary, decisions, completed, nextSteps, evidence } = input;
@@ -299,10 +347,25 @@ export class ProjectSessions {
       let cp = source.latestCheckpointId ? this.checkpoint(id, source.latestCheckpointId) : null;
       const sameRecovery = cp?.revision === source.revision && cp.recovery?.sourceRevision === input.expectedRevision;
       if (source.revision !== input.expectedRevision && !sameRecovery) conflict('The shared conversation changed. Read the latest revision before continuing.');
+      // A relay continuation is pinned to the exact note. Never silently broaden it to a chat window.
+      let relayNote: SessionMessage | undefined;
+      let includePrior = true;
+      if (input.noteId) {
+        const policy = new ProjectPolicyStore(this.root, this.projectId).get();
+        const flags = new FeatureSettingsStore({ filePath: this.settingsPath }).get().features;
+        if (!flags.contextAssembly || !flags.checkpointContext || !policy.relay?.includeNotes ||
+            !toolParticipates(policy, actor.tool) || !new WorkspaceConnections(this.root, this.projectId).allows(actor.tool)) sharingOff();
+        const eligible = this.relaySnapshot(policy).items.find(item => item.sessionId === id);
+        if (eligible?.source.kind !== 'note' || eligible.source.messageId !== input.noteId) sharingOff();
+        includePrior = !!eligible?.prior;
+        relayNote = this.db.latestSessionNote(id);
+        if (!relayNote || relayNote.id !== input.noteId) conflict('The relay note changed. Request a fresh brief.');
+        if (cp?.revision === source.revision && cp.recovery?.relayNoteId !== input.noteId) conflict('The source checkpoint changed.');
+      }
       if (cp?.revision !== source.revision) {
         const messageCount = this.db.count('session-messages', id);
-        const rows = this.db.page<SessionMessage>('session-messages', id, 3, SESSION_LIMITS.messagePageBytes)?.rows ?? [];
-        const inherited = cp ?? (source.resumedFrom ? this.checkpoint(source.resumedFrom.sessionId, source.resumedFrom.checkpointId) : null);
+        const rows = relayNote ? [relayNote] : this.db.page<SessionMessage>('session-messages', id, 3, SESSION_LIMITS.messagePageBytes)?.rows ?? [];
+        const inherited = !includePrior ? null : cp ?? (source.resumedFrom ? this.checkpoint(source.resumedFrom.sessionId, source.resumedFrom.checkpointId) : null);
         const transcriptAccess = source.exactTranscript?.totalMessages ? this.transcriptPolicy() : undefined;
         const exact = transcriptAccess?.allows(source.actor.tool) && transcriptAccess.allows(actor.tool) ? source.exactTranscript : undefined;
         if (exact) this.assertShared(id, transcriptAccess!.policy, transcriptAccess!.allows);
@@ -310,15 +373,15 @@ export class ProjectSessions {
         if (this.db.count('session-checkpoints', id) >= SESSION_LIMITS.checkpoints) capped('This session reached its retained checkpoint limit. Choose an existing checkpoint to continue.');
         const createdAt = this.timestamp();
         const revision = source.revision + 1;
-        const recovery = { sourceRevision: source.revision, totalMessages: messageCount,
+        const recovery = { ...(relayNote ? { relayNoteId: relayNote.id } : {}), sourceRevision: source.revision, totalMessages: messageCount,
           ...(exact ? { exactTranscript: exact } : {}), messages: rows.map(message => {
           const excerpt = Array.from(message.text).slice(0, 360).join('');
           return { id: message.id, role: message.role, excerpt, truncated: excerpt.length < message.text.length };
         }) };
         const record = { id: randomUUID(), sessionId: id, revision, createdAt, actor, recovery,
-          summary: inherited?.summary ?? 'Recovered from the latest shared conversation updates.',
+          summary: relayNote ? Array.from(relayNote.text).slice(0, 340).join('') : inherited?.summary ?? 'Recovered from the latest shared conversation updates.',
           ...(inherited?.approach ? { approach: inherited.approach } : {}), ...(inherited?.constraints ? { constraints: inherited.constraints } : {}),
-          decisions: inherited?.decisions ?? [], completed: inherited?.completed ?? [], nextSteps: inherited?.nextSteps ?? [], evidence: inherited?.evidence ?? [] };
+          decisions: inherited?.decisions ?? [], completed: inherited?.completed ?? [], nextSteps: relayNote ? [] : inherited?.nextSteps ?? [], evidence: inherited?.evidence ?? [] };
         cp = { ...record, sha256: digest(JSON.stringify(record)) };
         this.db.put('session-checkpoints', cp, id);
         this.db.put('sessions', { ...source, latestCheckpointId: cp.id, updatedAt: createdAt, revision },

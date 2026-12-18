@@ -111,6 +111,10 @@ function sharedContextCheckpoint(pack){
 }
 function contextContinuation(pack){
   const checkpoint=sharedContextCheckpoint(pack);
+  if(pack?.relay&&local&&pack.projectId===state.project&&pack.policy?.revision===state.policy?.policy?.revision&&!state.errors.policy){
+    return '<section class="receipt"><h3>Session relay</h3><p>'+esc(pack.relay.summary)+'</p><p class="small muted">Matched '+esc(pack.relay.matches.join(', '))+'</p>'+
+      (checkpoint?action('context-open-checkpoint','Open checkpoint','quiet'):view('relay','View shared notes'))+'</section>';
+  }
   if(!checkpoint)return '';
   return '<section class="receipt" aria-labelledby="context-saved-checkpoint"><div class="row"><div>'+
     '<h3 id="context-saved-checkpoint">Saved checkpoint</h3><strong class="preserve">'+esc(checkpoint.title)+'</strong></div>'+

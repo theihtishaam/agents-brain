@@ -11,10 +11,10 @@ const local = document.documentElement.dataset.projectLocal === 'true';
 const projectFeatureLimits={crossProjectContext:'Project memory stays scoped to this project.',automaticBriefing:'Automatic briefing requires a legacy analysis session.'};
 const workspaceFeatureLimits={projectFileActivity:'Open a project workspace to observe project files.',exactConversationCapture:'Open a project workspace to control exact conversation capture.'};
 const featureLimit = id => (local?projectFeatureLimits:workspaceFeatureLimits)[id];
-const nav = {overview:'Brain overview',...(local?{workspaces:'Workspaces',files:'Files'}:{}),sessions:'Sessions',knowledge:'Knowledge',room:'Collaboration',context:'Context',models:'Models',usage:'Usage',learning:'Learning',setup:'Setup'};
+const nav = {overview:'Overview',...(local?{relay:'Session relay'}:{}),sessions:'Sessions',room:'Collaboration',knowledge:'Knowledge',...(local?{recall:'Brain controls'}:{}),context:'Context',learning:'Learning',...(local?{files:'Files',workspaces:'Workspaces'}:{}),models:'Models',usage:'Usage',setup:'Setup'};
 const labels = {codex:'Codex','claude-code':'Claude Code',opencode:'OpenCode','deepseek-harness':'DeepSeek Harness',vscode:'VS Code / Copilot',cline:'Cline','kilo-code':'Kilo Code',openclaw:'OpenClaw',user:'Operator'};
 const hostName = value => Object.hasOwn(labels,value) ? labels[value] : value ?? 'Unknown host';
-const state = {view:'overview',project:'',overview:null,server:null,connection:'connecting',errors:{},graph:null,features:null,integrations:null,
+const state = {relay:null,view:'overview',project:'',overview:null,server:null,connection:'connecting',errors:{},graph:null,features:null,integrations:null,
   nativeConnection:null,nativeThreads:null,nativeThread:null,nativeArchived:false,nativeListCursor:null,nativeThreadCursor:null,sessions:null,session:null,sessionBefore:null,sessionCheckpoint:null,sessionExact:null,usage:null,sources:null,source:null,evidence:null,teachDraft:'',profile:null,feedback:null,hub:null,documents:null,docPage:1,room:null,context:null,contextInput:null,comparison:null,skill:null,skillInput:null,
   picked:null,memory:null,focus:false,inspector:'record',graphMode:'graph',listing:false,events:[],cursor:undefined,journalId:undefined,
   live:false,recording:false,journalGap:false,replayId:null,replayExpired:false,motionPaused:false,motionStarted:0,pulseIds:[],pending:false,message:'',messageError:false,
@@ -61,7 +61,7 @@ async function api(route,options={}){
   const timeout=AbortSignal.timeout(timeoutMs);
   const signal=request.signal ? AbortSignal.any([request.signal,timeout]) : timeout;
   const pinned=local&&(state.server?.project?.id??state.overview?.projectKit?.projectId);
-  const headers={Accept:'application/json',...request.headers,...(pinned&&(request.method==='POST'||route.split('?')[0]==='directory')?{'X-Shadow-Brain-Project':pinned}:{})};
+  const headers={Accept:'application/json',...request.headers,...(pinned&&(request.method==='POST'||route.split('?')[0]==='directory'||route==='sessions/relay')?{'X-Shadow-Brain-Project':pinned}:{})};
   const response=await fetch('/api/workspace/'+route,{...request,signal,cache:'no-store',headers});
   const data=await response.json().catch(()=>null);
   if(!response.ok||!data){
@@ -97,8 +97,12 @@ function renderChrome(){
     state.replayExpired?'The selected replay record is outside the loaded history. Choose another record or return to latest.':
     state.journalGap?'Some activity expired before this page could read it. The timeline shows retained records.':liveStream.notice??'';
   $('scope-note').textContent=state.overview?(fixed?'Project-local workspace · ':'Global workspace · ')+scopeName()+(state.overview.version?' · v'+state.overview.version:''):'';
-  const buttons=Object.entries(nav).map(([id,label])=>'<button type="button" data-view="'+id+'" '+(id===state.view?'aria-current="page"':'')+'>'+label+'</button>').join('');
-  if($('nav').dataset.buttons!==buttons){$('nav').innerHTML=buttons;$('nav').dataset.buttons=buttons;}
+  const buttons=hubNavigation();
+  if($('nav').dataset.buttons!==buttons){
+    const bar=$('nav');bar.innerHTML=buttons;bar.dataset.buttons=buttons;
+    const selected=bar.querySelector('[aria-current]');
+    if(selected&&bar.scrollWidth>bar.clientWidth)bar.scrollLeft=selected.offsetLeft-bar.offsetLeft-16;
+  }
 }
 function resetScope(){
   resetOverviewEvidence();
@@ -109,7 +113,7 @@ function resetScope(){
   state.comparison=null;state.contextInput=null;state.hub=null;state.documents=null;state.room=null;state.profile=null;state.feedback=null;
   state.skill=null;state.skillInput=null;state.search=null;state.events=[];state.cursor=undefined;state.journalId=undefined;state.lessonFrom=null;
   state.replayId=null;state.replayExpired=false;state.journalGap=false;state.pulseIds=[];state.motionStarted=0;
-  state.policy=null;state.policySelection=null;state.managedSkills=null;state.managedSkillPlan=null;
+  state.recallDraft=null;state.relay=null;state.policy=null;state.policySelection=null;state.managedSkills=null;state.managedSkillPlan=null;
   if(typeof observedPulses!=='undefined'){observedPulses.clear();dockTool=null;dockSession=null;dockPinned=false;clearTimeout(dockPresenceTimer);}
   state.presence=null;state.connections=null;state.growth=null;growthDay=null;state.directory=null;portfolio.selected=null;portfolio.epoch++;stopDirectoryWatch();stopDirectoryRecent();
   nativeFollow=null;invalidateNativeRequest();state.nativeConnection=null;state.nativeThreads=null;state.nativeThread=null;state.nativeListCursor=null;state.nativeThreadCursor=null;state.nativeArchived=false;state.sessions=null;state.session=null;state.sessionBefore=null;state.sessionCheckpoint=null;state.sessionExact=null;state.usage=null;state.sources=null;state.source=null;state.evidence=null;state.teachDraft='';
@@ -182,7 +186,7 @@ async function refresh(manual=false,areas=null){
     if(summaryOk){updateOverview(summary.value);delete state.errors.overview;}
     else if(reachable)state.errors.overview=summary.reason?.message??'The workspace returned an invalid overview.';
     renderChrome();
-    if(!reachable){failures++;state.pulseIds=[];stopOverviewEvidence();drawGraph();updateOverviewEvidence(false);updateAgentDock();if(state.sessionExact||['setup','workspaces'].includes(state.view)||!$('title'))render(true);return;}
+    if(!reachable){invalidateRelay();failures++;state.pulseIds=[];stopOverviewEvidence();drawGraph();updateOverviewEvidence(false);updateAgentDock();if(state.sessionExact||['setup','workspaces','relay','overview','context'].includes(state.view)||!$('title'))render(true);return;}
     failures=0;
     polls++;
     const epoch=state.dataEpoch,graphEpoch=state.graphEpoch,directoryEpoch=portfolio.epoch;
@@ -195,10 +199,13 @@ async function refresh(manual=false,areas=null){
     if(local&&scope==='overview'&&!portfolio.timer)directoryPoll();
     const lastGrowthDay=state.growth?.memory?.days?.at(-1)?.date;
     if(local&&scope==='overview'&&(manual||!state.growth||wanted('graph')||wanted('hub')||wanted('policy')||lastGrowthDay!==new Date().toISOString().slice(0,10)))jobs.push(['growth',api('growth',options)]);
+    if(local&&(['relay','overview'].includes(scope)||state.context?.relay||state.comparison?.adaptive?.relay)&&!state.pending&&(!areas||['policy','connections','sessions','features'].some(wanted))){
+      jobs.push(['relay',api('sessions/relay',options)]);
+    }
     if(local&&scope==='setup'&&!state.pending&&(!areas||wanted('policy')||wanted('presence')||wanted('connections')))jobs.push(['connections',api('connections',options)]);
     if(local&&wanted('presence')&&dockVisible(scope))jobs.push(['presence',api('presence',options)]);
     if(local&&(wanted('policy')||scope==='setup'&&wanted('sessions'))&&!state.pending&&
-      (['setup','sessions','context','overview'].includes(scope)||state.context))jobs.push(['policy',api('project-policy',options)]);
+      (['setup','sessions','context','overview','relay','recall'].includes(scope)||state.context))jobs.push(['policy',api('project-policy',options)]);
     if(wanted('telemetry'))jobs.push(['telemetry',api('telemetry?'+params,options)]);
     if(local&&wanted('usage')&&['models','usage','sessions','overview'].includes(scope))jobs.push(['usage',api('usage',options)]);
     if(local&&wanted('sessions')&&(dockVisible(scope)||scope==='setup')&&!state.pending){
@@ -219,7 +226,7 @@ async function refresh(manual=false,areas=null){
     let needsRender=false;
     results.forEach((result,index)=>{
       const name=jobs[index][0];
-      if(result.status==='rejected'){needsRender ||= state.errors[name]!==result.reason.message;state.errors[name]=result.reason.message;return;}
+      if(result.status==='rejected'){if(name==='relay'||name==='policy')invalidateRelay();needsRender ||= state.errors[name]!==result.reason.message;state.errors[name]=result.reason.message;return;}
       needsRender ||= !!state.errors[name];
       delete state.errors[name];
       if(name==='directory'){if(state.view===scope&&directoryEpoch===portfolio.epoch&&installDirectory(result.value))updateWorkspaceNav();return;}
@@ -232,6 +239,7 @@ async function refresh(manual=false,areas=null){
         needsRender ||= state.view==='knowledge'&&JSON.stringify(state.source)!==JSON.stringify(result.value.source);
         state.source=result.value.source;return;
       }
+      if(name==='relay'){if(scope===state.view)needsRender=installRelay(result.value)||needsRender;return;}
       if(name==='sessions'||name==='session'||name==='sources'||name==='connections'){needsRender ||= scope!=='overview'&&state.view===scope&&JSON.stringify(state[name])!==JSON.stringify(result.value);state[name]=result.value;}
       else if(name==='feedback'){needsRender ||= state.view==='learning'&&state.feedback?.revision!==result.value.revision;state.feedback=result.value;}
       else if(name==='usage'){needsRender ||= ['models','usage','sessions'].includes(state.view)&&JSON.stringify(state.usage)!==JSON.stringify(result.value);state.usage=result.value;}
@@ -274,9 +282,10 @@ async function loadView(){
   if(current==='files'&&local)void openProjectFiles();
   const jobs=[];
   if(local&&(current==='workspaces'||current==='overview'&&!state.directory))jobs.push(['directory',directoryRoute(current==='workspaces'?portfolio.selected:null)]);
+  if(local&&['overview','relay'].includes(current))jobs.push(['relay','sessions/relay']);
   if(current==='setup')jobs.push(['integrations','integrations']);
   if(local&&current==='setup')jobs.push(['managedSkills','managed-skills'],['connections','connections']);
-  if(local&&['setup','sessions','context'].includes(current))jobs.push(['policy','project-policy']);
+  if(local&&['setup','sessions','context','relay','recall'].includes(current))jobs.push(['policy','project-policy']);
   if(current==='knowledge'||current==='room'||current==='learning'){
     if(local&&!state.hub)jobs.push(['hub','hub']);
     if(local&&current==='knowledge'&&!state.profile)jobs.push(['profile','project-profile']);
@@ -286,7 +295,7 @@ async function loadView(){
   if(local&&current==='overview'&&!state.sessions)jobs.push(['sessions','sessions']);
   if(local&&current==='overview'&&!state.growth)jobs.push(['growth','growth']);
   if(local&&current==='overview'&&!state.usage)jobs.push(['usage','usage']);
-  if(local&&current==='overview'&&!state.policy)jobs.push(['policy','project-policy']);
+  if(local&&current==='overview')jobs.push(['policy','project-policy']);
   if(local&&dockVisible(current))jobs.push(['presence','presence']);
   if(local&&['models','usage','sessions'].includes(current))jobs.push(['usage','usage']);
   if(local&&current==='knowledge')jobs.push(['sources','sources']);
@@ -298,12 +307,13 @@ async function loadView(){
     if(name==='directory'&&directoryEpoch!==portfolio.epoch)return;
     if(result.status==='fulfilled'){
       if(name==='policy')installPolicy(result.value);
+      else if(name==='relay')installRelay(result.value);
       else if(name==='presence')installDockPresence(result.value);
       else if(name==='directory')installDirectory(result.value);
       else state[name]=result.value;
       delete state.errors[name];
     }
-    else state.errors[name]=result.reason.message;
+    else {if(name==='relay'||name==='policy')invalidateRelay();state.errors[name]=result.reason.message;}
   });
   if(jobs.length)render(true);
   if(local&&current==='workspaces'&&portfolio.nativeWatch)void checkDirectoryIndexes();
@@ -313,9 +323,11 @@ async function loadView(){
 }
 function openView(next){
   if(!Object.hasOwn(nav,next))return;
+  if(next==='overview'||next==='relay'||state.view==='relay'||state.view==='overview'){state.relay=null;relayFilter='';relayPageIndex=0;relayGapsOnly=false;}
   if(next!=='overview')stopOverviewEvidence();
   if(next!=='sessions')state.sessionExact=null;
   clearTopologyActivity();
+  if(state.view==='recall'&&next!=='recall')state.recallDraft=null;
   state.view=next;state.message='';state.messageError=false;state.pulseIds=[];
   scheduleDockExpiry();
   render();window.scrollTo(0,0);$('title')?.focus({preventScroll:true});void loadView();
@@ -456,12 +468,18 @@ function setReplay(index){
 function start(){
   const initial=local?new URLSearchParams(window.location.search).get('view'):null;
   if(initial&&Object.hasOwn(nav,initial))state.view=initial;
+  else if(typeof layout!=='undefined')state.view=layout.landing;
   render();
   $('reload').addEventListener('click',()=>void refresh(true));
   $('project').addEventListener('change',event=>{
     state.project=event.target.value;resetScope();render();void refresh(true);
   });
-  $('main').addEventListener('input',event=>{if(event.target.id==='replay')setReplay(Number(event.target.value));else reflectPolicySlider(event.target);});
+  $('main').addEventListener('input',event=>{if(state.view==='recall')readRecallInput(event.target);if(event.target.id==='replay')setReplay(Number(event.target.value));else reflectPolicySlider(event.target);});
+  $('main').addEventListener('keydown',event=>{
+    if(event.key==='Enter'&&event.target.id==='recall-query'){
+      event.preventDefault();event.target.form.querySelector('button[value="preview"]')?.click();
+    }
+  });
   $('main').addEventListener('change',event=>{
     if(event.target.id==='policy-chat'){state.policySelection=event.target.value;render();$('policy-chat')?.focus();}
   });

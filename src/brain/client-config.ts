@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { WORKFLOW_TARGETS, type WorkflowTarget } from './workflow-skills.js';
 
 export interface ClientConfigRecipe {
-  target: WorkflowTarget; format: 'json' | 'toml' | 'yaml'; filename: string;
+  target: WorkflowTarget | 'kilo-code' | 'cline'; format: 'json' | 'toml' | 'yaml'; filename: string;
   content: string; notes: string[];
 }
 export interface MemoryLaunchOptions { dbPath?: string; projectId?: string }
@@ -19,12 +19,22 @@ export function memoryLaunchCommand(projectDir?: string, options: MemoryLaunchOp
 }
 /** Render a recipe only. Never read or modify a client configuration file. */
 export function buildClientConfig(target: string, projectDir?: string, options: MemoryLaunchOptions = {}): ClientConfigRecipe {
-  if (!Object.hasOwn(WORKFLOW_TARGETS, target)) throw new TypeError('Choose codex, claude-code, opencode, deepseek-harness, or portable.');
+  if (!Object.hasOwn(WORKFLOW_TARGETS, target) && target !== 'kilo-code' && target !== 'cline') {
+    throw new TypeError('Choose codex, claude-code, opencode, deepseek-harness, kilo-code, cline or portable.');
+  }
   const launch = memoryLaunchCommand(projectDir, options);
   const common = ['Merge this entry with existing settings; this command does not write configuration.',
     'The executable paths belong to this installation. Regenerate the recipe after moving Node.js or the package.',
     'Restart or reconnect the client, then confirm tools are listed. A recipe is not proof of a native client connection.',
     ...(options.dbPath ? ['This recipe pins an explicit memory store; use the matching project workspace to inspect its knowledge and activity.'] : [])];
+  if (target === 'kilo-code' || target === 'cline') {
+    if (projectDir && options.dbPath && options.projectId) launch.args.push('--client-id', target);
+    if (target === 'kilo-code') return { target, format: 'json', filename: 'kilo.json',
+      content: JSON.stringify({ mcp: { shadow_brain: { type: 'local', command: [launch.command, ...launch.args] } } }, null, 2), notes: common };
+    return { target, format: 'json', filename: 'cline_mcp_settings.json',
+      content: JSON.stringify({ mcpServers: { shadow_brain: launch } }, null, 2),
+      notes: [...common, 'Use Configure MCP Servers in Cline. For the CLI, select the settings file for this project.'] };
+  }
   if (target === 'codex') return { target, format: 'toml', filename: '.codex/config.toml',
     content: '[mcp_servers.shadow_brain]\ncommand = ' + JSON.stringify(launch.command) + '\nargs = ' + JSON.stringify(launch.args) + '\n', notes: common };
   if (target === 'opencode') return { target, format: 'json', filename: 'opencode.json',

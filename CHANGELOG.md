@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.26.0
+
+- Added Brain controls with three recall presets, source and age filters, a conflict comparison, distinct evidence ranking, per-agent brief limits and a read-only preview.
+- Added opt-in matching between handoff files and recorded regression tests. The overview now shows handoff completeness and cited file paths.
+
+- Added a project-level session relay for recent checkpoints and shared notes. Briefs can include a matching handoff, a cited memory from the same file and a pointer to resume or recover work.
+- Added checks for ambiguous tasks, stale sources, completed continuations, restricted chats and revoked hosts. Optional Codex and Claude Code hooks look up progress without storing the prompt.
+- Redesigned Brain Hub with a responsive sidebar, handoff filters, a brief preview and adjustable panel order, visibility, density, accent and start page.
+- Added Kilo Code and Cline configuration recipes, a lightweight local CLI entry point and a Windows fallback for stores on filesystems that reject hard links.
+- Added cross-client relay tests and package checks for the updated CLI, dashboard and documentation. [Release notes and screenshots](docs/launch/RELEASE_NOTES_v7.26.0.md)
+
 ## 7.25.0
 
 - Agents working in the same project can find a checkpoint by task and resume its goal, constraints and next step. Interrupted work can be recovered from the last shared updates.

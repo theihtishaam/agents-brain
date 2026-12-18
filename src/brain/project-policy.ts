@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
+import { recallRules } from './recall-controls.js';
 import type { SessionRecord } from './project-session-contract.js';
 import { ensureProjectDirectory, projectLocalPath } from './project-kit-paths.js';
 import { matchesFileIdentity } from './file-identity.js';
@@ -20,7 +21,13 @@ const id = z.string().uuid();
 const role = z.enum(['lead', 'worker', 'observer']);
 const revision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 1);
 const key = z.string().regex(/^(?:session|source|native):[0-9a-f-]{36,64}$/u);
+const relay = z.strictObject({
+  days: z.union([z.literal(1), z.literal(7), z.literal(30)]),
+  includeNotes: z.boolean(),
+});
 const policy = z.strictObject({
+  relay: relay.optional(),
+  recall: recallRules.optional(),
   schemaVersion: z.literal(1), projectId: z.string().regex(/^[a-f0-9]{16}$/u), revision,
   updatedAt: z.iso.datetime().nullable(), context, participationEnabled: z.boolean().optional(),
   tools: z.array(z.strictObject({ tool: label, enabled: z.boolean() })).max(maximumOverrides),
@@ -29,6 +36,8 @@ const policy = z.strictObject({
 });
 const base = { expectedRevision: revision };
 export const projectPolicyCommand = z.discriminatedUnion('kind', [
+  z.strictObject({ ...base, kind: z.literal('set-recall'), recall: recallRules.nullable() }),
+  z.strictObject({ ...base, kind: z.literal('set-relay'), relay: relay.nullable() }),
   z.strictObject({ ...base, kind: z.literal('set-project-participation'), enabled: z.boolean() }),
   z.strictObject({ ...base, kind: z.literal('set-context-limits'), context }),
   z.strictObject({ ...base, kind: z.literal('set-tool-participation'), tool: label, enabled: z.boolean() }),
@@ -176,7 +185,13 @@ export class ProjectPolicyStore {
       const current = this.get();
       if (command.expectedRevision !== current.revision) throw conflict();
       let next: ProjectPolicy = { ...current };
-      if (command.kind === 'set-project-participation') {
+      if (command.kind === 'set-recall') {
+        if (command.recall) next.recall = command.recall;
+        else delete next.recall;
+      } else if (command.kind === 'set-relay') {
+        if (command.relay) next.relay = command.relay;
+        else delete next.relay;
+      } else if (command.kind === 'set-project-participation') {
         if (command.enabled) delete next.participationEnabled;
         else next.participationEnabled = false;
       } else if (command.kind === 'set-context-limits') next.context = command.context;

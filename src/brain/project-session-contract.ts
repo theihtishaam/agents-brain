@@ -39,7 +39,7 @@ export const recordSessionInput = z.discriminatedUnion('kind', [
     evidence: z.array(label(240)).max(8).default([]), expectedRevision }).refine(value => Buffer.byteLength(JSON.stringify(value)) <= 16 * 1024,
       'Keep the checkpoint within 16 KiB.'),
 ]);
-export const recoverSessionInput = z.strictObject({ key, expectedRevision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER), ...transcriptOptions });
+export const recoverSessionInput = z.strictObject({ key, noteId: hubId.optional(), expectedRevision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER), ...transcriptOptions });
 export const resumeSessionFields = { key, checkpointId: hubId, sha256: digest, title: title.optional(), ...sessionOptions };
 export const resumeSessionInput = z.strictObject(resumeSessionFields);
 export const importSessionInput = z.strictObject({ key, sourceId: hubId, title: title.optional(), goal: goal.optional() });
@@ -89,6 +89,7 @@ export interface SessionRecord {
 }
 
 export interface SessionMessage {
+  revision?: number;
   id: string;
   role: z.infer<typeof role>;
   actor: SessionActor;
@@ -104,7 +105,7 @@ export interface SessionCheckpoint {
   revision: number;
   actor: SessionActor;
   summary: string;
-  recovery?: { sourceRevision: number; totalMessages: number; exactTranscript?: ExactTranscriptCounts; messages: Array<{
+  recovery?: { relayNoteId?: string; sourceRevision: number; totalMessages: number; exactTranscript?: ExactTranscriptCounts; messages: Array<{
     id: string; role: SessionMessage['role']; excerpt: string; truncated: boolean;
   }> };
   approach?: string;

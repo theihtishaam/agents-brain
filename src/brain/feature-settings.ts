@@ -33,7 +33,7 @@ export const FEATURE_DEFINITIONS = [
   {
     id: 'checkpointContext',
     label: 'Shared checkpoints in context',
-    description: 'Include a matching shared checkpoint and next step when a connected agent asks for task context.',
+    description: 'Allow matching shared checkpoints in task briefs. Session relay can also include progress notes when enabled for this project.',
     defaultEnabled: true,
   },
   {

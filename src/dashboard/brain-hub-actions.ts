@@ -127,8 +127,9 @@ function handleClick(event){
     if(data.action==='copy-pack'&&local){
       const pack=state.context;
       if(!pack?.markdown)return;
-      void api('project-policy').then(result=>{
+      void api('project-policy').then(async result=>{
         installPolicy(result);
+        if(pack.relay)await reloadRelay();
         if(state.context!==pack){render(true);status('Project controls changed. Build a fresh context pack.',true);return;}
         return clipboard(pack.markdown);
       }).catch(failure=>status(failure.message,true));
@@ -147,6 +148,26 @@ function handleClick(event){
     void clipboard(copies[data.action]).catch(failure=>status(failure.message,true));return;
   }
   switch(data.action){
+    case 'recall-save':{
+      const form=button.closest('form');
+      if(form.reportValidity())void mutation(()=>applyRecallForm(new FormData(form),form,button),button);
+      break;
+    }
+    case 'recall-preset':recallPreset(data.preset);break;
+    case 'recall-clear':clearReceiver();break;
+    case 'relay-filter':relayFilter=data.tool;relayPageIndex=0;render(true);$(button.id)?.focus();break;
+    case 'relay-gaps':relayGapsOnly=!relayGapsOnly;relayPageIndex=0;render(true);$('relay-gaps')?.focus();break;
+    case 'relay-clear':relayGapsOnly=false;relayFilter='';relayPageIndex=0;render(true);$('relay-filter-0')?.focus();break;
+    case 'relay-page':relayPageIndex=Number(data.page);render(true);$('title')?.focus();break;
+    case 'relay-copy':void mutation(()=>copyRelay(data.id),button);break;
+    case 'relay-open':void mutation(async()=>{
+      const prior=state.relay?.items.find(item=>item.sessionId===data.id);
+      const current=(await reloadRelay()).items.find(item=>item.sessionId===data.id);
+      if(!prior||prior.revision!==current?.revision){render(true);throw new Error('Progress changed. Review the updated list.');}
+      const detail=await api('sessions/'+encodeURIComponent(data.id));
+      if(detail.projectId!==state.project||detail.session.revision!==prior.revision)throw new Error('Session changed. Refresh the list.');
+      state.sessionBefore=null;state.sessionCheckpoint=null;state.sessionExact=null;state.session=detail;openView('sessions');
+    },button,'Conversation opened.').then(()=>$('conversation-continuity')?.focus());break;
     case 'usage-page':moveUsagePage(Number(data.usagePage));break;
     case 'context-use-profile':useContextProfile(data.profile);break;
     case 'managed-skill-preview':void mutation(async()=>{state.managedSkillPlan=await api('managed-skills/preview',json({id:data.id,action:data.kind}));},button,'Review the exact skill paths before applying.');break;
@@ -250,6 +271,19 @@ function handleSubmit(event){
   if(kind==='directory-recent'){void startDirectoryRecent(field(form,'parent').trim());return;}
   if(kind==='usage-filter'){applyUsageFilters(form);return;}
   const tasks={
+    'recall-controls':()=>applyRecallForm(form,target,button),
+    'relay-config':async()=>{
+      if(Number(target.dataset.id)!==state.policy?.policy.revision)throw new Error('Reload the current project settings first.');
+      const mode=field(form,'mode');
+      await saveProjectPolicy({kind:'set-relay',relay:mode==='off'?null:{days:Number(form.get('days')),includeNotes:mode==='notes'}});
+      relayFilter='';relayPageIndex=0;relayGapsOnly=false;await reloadRelay();return 'Project sharing updated.';
+    },
+    'relay-preview':async()=>{
+      const input={projectId:state.project,query:field(form,'query'),tokenBudget:900,maxEntries:6,profile:'adaptive'};
+      const pack=await api('context',json(input));
+      if(pack.policy?.revision!==state.policy?.policy.revision)throw new Error('Project sharing changed. Refresh and preview again.');
+      state.contextInput={...input,relayPreview:true};state.comparison=null;state.context=pack;return 'Brief preview updated.';
+    },
     'policy-context':()=>saveProjectPolicy({kind:'set-context-limits',context:{maxTokens:Number(form.get('maxTokens')),maxEntries:Number(form.get('maxEntries'))}}),
     'policy-role':()=>saveProjectPolicy({kind:'set-session-role',sessionId:target.dataset.id,role:field(form,'role')||null}),
     'native-export':async()=>{const file=form.get('export');if(!(file instanceof File)||!file.size)throw new Error('Choose a native export.');if(file.size>2*1024*1024)throw new Error('Choose an export smaller than 2 MiB.');const query=new URLSearchParams({tool:field(form,'tool'),name:file.name,key:crypto.randomUUID()});state.session=await api('sessions/native?'+query,{method:'POST',body:file,headers:{'Content-Type':file.name.endsWith('.zip')?'application/zip':'application/octet-stream'},timeoutMs:15000});state.sessionBefore=null;state.sessionCheckpoint=null;await refreshSessions();},

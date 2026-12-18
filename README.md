@@ -4,16 +4,40 @@ Pick up a task in a different coding agent without writing the handoff from scra
 
 [![npm version](https://img.shields.io/npm/v/@theihtisham/agent-shadow-brain?logo=npm&label=npm)](https://www.npmjs.com/package/@theihtisham/agent-shadow-brain) [![Total npm downloads](https://img.shields.io/npm/dt/%40theihtisham%2Fagent-shadow-brain?label=Total%20Downloads&color=087f73)](https://www.npmjs.com/package/@theihtisham/agent-shadow-brain) [![Follow Ihtisham Ahmad on GitHub](https://img.shields.io/github/followers/theihtishaam?label=Follow%20%40theihtishaam&style=social)](https://github.com/theihtishaam) [![Star Agent Shadow Brain on GitHub](https://img.shields.io/github/stars/theihtishaam/agents-brain?style=social)](https://github.com/theihtishaam/agents-brain)
 
-![The Brain Hub recording shows requests and results moving between four scripted clients and one project brain](https://raw.githubusercontent.com/theihtishaam/agents-brain/v7.25.0/docs/assets/7.25.0-agent-traffic.gif)
+![Brain Hub with four agents, shared handoffs and the current context budget](docs/assets/7.26.0-overview.png)
 
-*Recorded in the running dashboard with four scripted clients in a test project. Each moving signal corresponds to a tool request or result.*
+*Version 7.26.0 running on a sample checkout project with four scripted MCP clients.* [Compare dashboards and inspect a handoff](docs/launch/RELEASE_NOTES_v7.26.0.md#dashboard-comparison)
+
+## Give your agents better evidence
+
+In **Brain controls**, choose **Evidence first** to hold conflicting decisions and skip unsourced memories. Pick an agent, enter a task and compare the saved brief with your proposed settings. You can set different token and entry ceilings for each receiver.
+
+A handoff for `src/payments/retry.ts` can also point to an indexed regression test in `tests/payments/retry.spec.ts`. The agent still needs to check the file and run the test. [Explore recall presets and agent limits](docs/launch/RELEASE_NOTES_v7.26.0.md#tune-what-agents-recall)
+
+## Pick up work in another agent
+
+1. In **Setup**, connect the clients to the same project. In **Session relay**, choose **Relay checkpoints and notes** and save the project settings.
+2. Ask Codex to save a shared checkpoint for checkout retries, including the source path and the next test. A short shared progress note can keep the handoff current between checkpoints.
+3. Ask Claude Code to call `project_brief` for checkout retries. The brief can include the saved next step and a prior decision citing the same file, even when that decision uses different terms. Check the source before resuming.
+
+Relay is opt-in for each project. It skips private chats, raw transcripts and completed sessions. Use **Preview brief** to see the selected context and token estimate. **Copy for agent** works with tools that cannot connect over MCP. [Automatic prompt lookup, permissions and setup](docs/launch/RELEASE_NOTES_v7.26.0.md)
+
+Use **Customize** to reorder or hide panels, choose a landing page, adjust spacing and colors, or switch to Focus or Monitor. Layout preferences stay in your browser. Sharing settings belong to the project.
 
 ## Try it
 
-From the project folder, run this with Node.js 22.13 or later in the 22.x line, 24.x, or 26+.
+Use Node.js 22.13 or later in the 22.x line, 24.x, or 26+. To run the dashboard from this checkout, install the dependencies and build it first.
 
 ```sh
-npx --yes --package @theihtisham/agent-shadow-brain@7.25.0 shadow-brain project workspace . --port 62595
+npm ci
+npm run build
+node dist/cli.js project workspace . --port 62595
+```
+
+For the latest published version, run this from your project folder. Features available on npm may differ from this checkout.
+
+```sh
+npx --yes --package @theihtisham/agent-shadow-brain@latest shadow-brain project workspace . --port 62595
 ```
 
 1. Open the [local Brain Hub](http://127.0.0.1:62595/hub) and keep the terminal running.
@@ -25,7 +49,7 @@ You can start with a single sentence. The project keeps its data in `.shadow-bra
 
 ## When a shared brain helps
 
-| When you… | With separate chat histories | With Shadow Brain |
+| Task | With separate chat histories | With Shadow Brain |
 | --- | --- | --- |
 | Switch tools midway through a fix | You find the last useful turn and explain what to try next. | The next agent can open a saved checkpoint with the goal, constraints, evidence and next step. |
 | Revisit a decision weeks later | You search old threads for the wording. | A project brief returns the matching note with its source. You can inspect the original. |
@@ -70,7 +94,7 @@ If work stops before a checkpoint, **Continue from last shared update** can reco
 
 ## Connect your agent
 
-The local server speaks MCP (Model Context Protocol). Point participating clients at the same project directory. For Codex, the CLI can print the host’s configuration recipe:
+The local server speaks MCP (Model Context Protocol). Point participating clients at the same project directory. To print a configuration recipe for Codex, run the command below. Other targets include `claude-code`, `opencode`, `deepseek-harness`, `kilo-code`, `cline` and `portable`.
 
 ```sh
 shadow-brain project config . --target codex
@@ -82,4 +106,4 @@ Use the `shadow-brain` command after a global install, or run it through `npx` a
 
 I’m Ihtisham Ahmad. If Shadow Brain helped you pick up unfinished work, you can star the repository. If a handoff lost something important, open an issue with the host name and the step where it happened. [Star Agent Shadow Brain](https://github.com/theihtishaam/agents-brain) · [Report an issue](https://github.com/theihtishaam/agents-brain/issues) · [Follow me on GitHub](https://github.com/theihtishaam) · [LinkedIn](https://www.linkedin.com/in/ihtishamdeveloper/)
 
-[All guides](https://github.com/theihtishaam/agents-brain/blob/v7.25.0/docs/README.md) · [Release notes](https://github.com/theihtishaam/agents-brain/blob/v7.25.0/docs/launch/RELEASE_NOTES_v7.25.0.md) · [Downloads and coverage](https://github.com/theihtishaam/agents-brain/blob/v7.25.0/docs/STATS.md) · [MIT license](https://github.com/theihtishaam/agents-brain/blob/v7.25.0/LICENSE)
+[All guides](docs/README.md) · [Release notes](docs/launch/RELEASE_NOTES_v7.26.0.md) · [Downloads and coverage](docs/STATS.md) · [MIT license](LICENSE)

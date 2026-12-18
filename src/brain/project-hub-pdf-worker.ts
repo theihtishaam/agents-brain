@@ -4,7 +4,6 @@ import { pathToFileURL } from 'node:url';
 import { HUB_LIMITS } from './project-hub-contract.js';
 
 type WorkerResult = { pages: Array<{ page: number; text: string; truncated: boolean }> } | { error: string };
-const pdfModule = pathToFileURL(createRequire(import.meta.url).resolve('pdfjs-dist/legacy/build/pdf.mjs')).href;
 export const PDF_PARSER = 'PDF.js 6.5.438';
 
 // The worker only receives bytes and resource limits. It resolves its own parser, with no input URL or path.
@@ -68,6 +67,9 @@ void extract().then(result => parentPort.postMessage(result), () => parentPort.p
 `;
 
 export async function extractHubPdf(data: Uint8Array): Promise<WorkerResult> {
+  let pdfModule: string;
+  try { pdfModule = pathToFileURL(createRequire(import.meta.url).resolve('pdfjs-dist/legacy/build/pdf.mjs')).href; }
+  catch { return { error: 'The PDF parser is unavailable. Reinstall the package to import PDFs.' }; }
   const worker = new Worker(workerSource, { eval: true, workerData: { bytes: Uint8Array.from(data), pdfModule, limits: HUB_LIMITS },
     env: {}, execArgv: [], resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 24, stackSizeMb: 4 } });
   return new Promise(resolve => {

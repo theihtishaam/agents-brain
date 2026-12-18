@@ -37,7 +37,7 @@ function projectControls(){
     '<form class="form" data-form="policy-role" data-id="'+esc(selected.id)+'"><label>Coordination role<select name="role">'+
       [['','Unassigned'],['lead','Lead'],['worker','Worker'],['observer','Observer']].map(([value,label])=>'<option value="'+value+'" '+((selected.role??'')===value?'selected':'')+'>'+label+'</option>').join('')+
     '</select></label>'+submit('Save role','')+'</form></div>':empty('No shared conversations yet','Open or import a conversation to set its sharing and role.');
-  return panel('Project sharing','<div class="panel-body stack"><div class="two"><section class="stack"><h3>Context limits</h3>'+ceilings+'</section>'+
+  return panel('Project sharing',btn('Session relay','data-view="relay"','quiet')+'<div class="panel-body stack"><div class="two"><section class="stack"><h3>Context limits</h3>'+ceilings+'</section>'+
     '<section class="stack"><h3>Conversation access</h3>'+chats+'</section></div><details id="policy-tools"><summary>Tool participation</summary>'+tools+
     '<p class="small muted">Applies to client labels connected to this project’s Shadow Brain. Role assignments are coordination labels.</p></details></div>',chip('Revision '+snapshot.revision));
 }
@@ -45,6 +45,7 @@ function installPolicy(value){
   if(state.policy?.policy.revision>value.policy.revision)return false;
   const changed=JSON.stringify(state.policy)!==JSON.stringify(value);
   const prior=state.context?.policy?.revision;
+  if(state.recallDraft&&state.recallDraft.revision!==value.policy.revision)state.recallDraft=null;
   state.policy=value;
   if(prior!==undefined&&prior!==value.policy.revision){
     state.context=null;state.comparison=null;

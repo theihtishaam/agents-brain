@@ -19,6 +19,7 @@ output/playwright/
 seo-gists/
 *.ollama-model
 .shadow-brain-local/
+.shadow-brain/
 *.local.json
 
 # OS / editor

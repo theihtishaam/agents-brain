@@ -19,3 +19,43 @@ export function matchesFileIdentity(filename: string, handle: fs.BigIntStats, na
     if (fd !== undefined) fs.closeSync(fd);
   }
 }
+
+
+/** Install without replacing an existing file, also on Windows folders that cannot create hard links. */
+export function publishNewFile(temporary: string, filename: string, content: string | Buffer, mode = 0o600) {
+  const staged = fs.lstatSync(temporary, { bigint: true });
+  if (!staged.isFile() || staged.nlink !== 1n) throw new Error('Unexpected staged file.');
+  try {
+    fs.linkSync(temporary, filename);
+    return staged;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (!['EPERM', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP'].includes(code ?? '')) throw error;
+  }
+  // Use the caller's bytes, never a reopened staging path. Exclusive creation rejects intervening files.
+  const fd = fs.openSync(filename, 'wx', mode);
+  try {
+    fs.writeFileSync(fd, content);
+    fs.fsyncSync(fd);
+    const handle = fs.fstatSync(fd, { bigint: true });
+    const named = fs.lstatSync(filename, { bigint: true });
+    if (!matchesFileIdentity(filename, handle, named)) throw new Error('File identity changed during creation.');
+    return named;
+  } finally { fs.closeSync(fd); }
+}
+
+/** Publish a prepared SQLite database without replacing another writer's project store. */
+export function publishNewDatabase(temporary: string, filename: string): void {
+  try { fs.linkSync(temporary, filename); }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EEXIST') return;
+    if (!['EPERM', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP'].includes(code ?? '')) throw error;
+    // Sandboxed Windows folders and some external drives support ordinary files but no hard links.
+    // Callers validate the destination and its project-specific metadata before use.
+    const file = fs.lstatSync(temporary);
+    if (!file.isFile() || file.nlink !== 1 || file.size > 1024 * 1024) throw error;
+    try { fs.copyFileSync(temporary, filename, fs.constants.COPYFILE_EXCL); }
+    catch (copyError) { if ((copyError as NodeJS.ErrnoException).code !== 'EEXIST') throw copyError; }
+  }
+}

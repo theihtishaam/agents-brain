@@ -1,3 +1,4 @@
+import { publishNewDatabase, publishNewFile } from './file-identity.js';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -105,10 +106,14 @@ function workspaceRecipe(root: string, project: string, id: WorkspaceConnectionI
     content: json({ mcpServers: { shadow_brain: { type: 'stdio', ...launch, tools: ['*'] } } }) };
   if (id === 'codex') return { format: 'toml', notes, content: '[mcp_servers.shadow_brain]\ncommand = ' +
     JSON.stringify(launch.command) + '\nargs = ' + JSON.stringify(launch.args) + '\n' };
-  if (id === 'opencode' || id === 'kilo-code') {
+  if (id === 'kilo-code' || id === 'cline') {
+    const recipe = buildClientConfig(id, root, options);
+    return { format: 'json', notes, content: recipe.content + '\n' };
+  }
+  if (id === 'opencode') {
     const entry = { type: 'local', command: [launch.command, ...launch.args] };
-    if (id === 'opencode') notes.push('This recipe targets OpenCode V' + openCodeMajor + '. Run opencode mcp list in the project to verify the connection.');
-    return { format: 'json', notes, content: json(id === 'opencode' && openCodeMajor === 2 ?
+    notes.push('This recipe targets OpenCode V' + openCodeMajor + '. Run opencode mcp list in the project to verify the connection.');
+    return { format: 'json', notes, content: json(openCodeMajor === 2 ?
       { $schema: 'https://opencode.ai/config.json', mcp: { servers: { shadow_brain: entry } } } :
       { mcp: { shadow_brain: entry } }) };
   }
@@ -145,7 +150,7 @@ export class WorkspaceConnections {
           fresh.prepare('INSERT INTO connection_state VALUES(?,1,?)').run(this.projectId, JSON.stringify(initialState()));
           fresh.exec('COMMIT');
         } finally { fresh.close(); }
-        try { fs.linkSync(temporary, file); } catch (error) { if (fileError(error) !== 'EEXIST') throw error; }
+        publishNewDatabase(temporary, file);
       } finally { fs.unlinkSync(temporary); }
     }
     const deadline = performance.now() + 1000;
@@ -248,10 +253,10 @@ export class WorkspaceConnections {
     const fd = fs.openSync(staged, 'wx', 0o600);
     try {
       try { fs.writeFileSync(fd, recipe.content); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-      const before = fs.lstatSync(staged, { bigint: true });
+      let before: fs.BigIntStats;
       const dest = projectLocalPath(root, file);
       if (this.status(root, id) !== 'available') throw conflict();
-      try { fs.linkSync(staged, dest); } catch (error) { if (fileError(error) === 'EEXIST') throw conflict(); throw error; }
+      try { before = publishNewFile(staged, dest, recipe.content); } catch (error) { if (fileError(error) === 'EEXIST') throw conflict(); throw error; }
       fs.unlinkSync(staged);
       const after = fs.lstatSync(projectLocalPath(root, file), { bigint: true });
       if (!after.isFile() || after.nlink !== 1n || !sameIdentity(before, after) ||

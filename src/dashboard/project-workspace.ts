@@ -99,3 +99,17 @@ async function startScopedWorkspace(directory: string, options: { port?: number 
     return { ...store, url: 'http://127.0.0.1:' + (listener.address() as { port: number }).port, close };
   } catch (error) { await close(); throw error; }
 }
+
+export async function runProjectWorkspace(directory: string, port: number) {
+  const workspace = await startProjectWorkspace(directory, { port });
+  console.log('Agent Shadow Brain 7.26.0 · PROJECT WORKSPACE');
+  console.log('Project: ' + workspace.root);
+  console.log('Memory: ' + workspace.storagePath);
+  console.log('Brain Hub: ' + workspace.url + '/hub');
+  console.log('Memory workspace: ' + workspace.url + '/workspace');
+  console.log('Live view: ' + workspace.url + '/live');
+  console.log('Restart from this project: shadow-brain project workspace . --port ' + new URL(workspace.url).port);
+  console.log('Knowledge and skills stay in this project. Press Ctrl+C to stop; saved files are retained.');
+  const stop = () => { void workspace.close().then(() => process.exit(0), () => { console.error('Project shutdown failed; saved files were retained.'); process.exit(1); }); };
+  process.once('SIGINT', stop); process.once('SIGTERM', stop);
+}

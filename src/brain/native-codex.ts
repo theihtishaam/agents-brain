@@ -208,7 +208,7 @@ export class NativeCodexConnection {
     if (this.rpc) { if (!this.connectedAt) throw new NativeCodexError('CODEX_CONNECTING', 'The Codex connection is still starting.', 409); return this.status(); }
     const rpc = this.factory(); this.rpc = rpc;
     try {
-      const info = obj(await rpc.request('initialize', { clientInfo: { name: 'shadow_brain', title: 'Agent Shadow Brain', version: '7.25.0' }, capabilities: { experimentalApi: true, requestAttestation: false } }));
+      const info = obj(await rpc.request('initialize', { clientInfo: { name: 'shadow_brain', title: 'Agent Shadow Brain', version: '7.26.0' }, capabilities: { experimentalApi: true, requestAttestation: false } }));
       if (this.rpc !== rpc) throw failed();
       // The stable 0.169.1 app-server schema documents currentAccountOnly and DB-only listing.
       const version = typeof info.userAgent === 'string' && /^shadow_brain\/(\d+)\.(\d+)\.(\d+)(?:\s|$)/u.exec(info.userAgent);

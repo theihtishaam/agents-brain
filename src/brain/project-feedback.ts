@@ -1,5 +1,5 @@
 import * as fs from 'node:fs';
-import { matchesFileIdentity } from './file-identity.js';
+import { matchesFileIdentity, publishNewFile } from './file-identity.js';
 import { randomUUID } from 'node:crypto';
 import { GlobalBrain } from './global-brain.js';
 import { adaptiveQueryKeywords } from './context-retrieval.js';
@@ -249,7 +249,7 @@ export class ProjectFeedbackStore {
       created = true;
       try { fs.writeFileSync(fd, payload); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
       projectLocalPath(this.root, FILENAME);
-      if (snapshot.revision === 1) fs.linkSync(temporary, filename);
+      if (snapshot.revision === 1) publishNewFile(temporary, filename, payload);
       else fs.renameSync(temporary, filename);
     } catch {
       throw new ProjectFeedbackError('PROJECT_FEEDBACK_WRITE_FAILED', 'Could not save project feedback.');

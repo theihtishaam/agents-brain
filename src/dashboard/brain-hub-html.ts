@@ -1,3 +1,6 @@
+import { LAYOUT_CLIENT, LAYOUT_CSS, LAYOUT_MARKUP } from './brain-hub-layout.js';
+import { RECALL_CSS } from './brain-hub-recall.js';
+import { RELAY_CSS } from './brain-hub-relay.js';
 import { BRAIN_HUB_DIRECTORY_CSS } from './brain-hub-directory.js';
 import { BRAIN_HUB_OVERVIEW_EVIDENCE_CSS } from './brain-hub-overview-evidence.js';
 import { BRAIN_HUB_HANDOFF_CSS } from './brain-hub-handoff.js';
@@ -79,6 +82,8 @@ export const BRAIN_HUB_HTML = String.raw`<!doctype html>
 .file-fresh{animation:file-observed 1.6s ease-out}
 @keyframes file-observed{0%{color:var(--cyan)}100%{color:var(--muted)}}
 ${HUB_SHELL_STYLE}
+${RELAY_CSS}
+${RECALL_CSS}
 ${BRAIN_HUB_TOPOLOGY_CSS}
 ${BRAIN_HUB_CONNECTIONS_CSS}
 ${BRAIN_HUB_SIGNALS_CSS}
@@ -86,18 +91,23 @@ ${BRAIN_HUB_GROWTH_CSS}
 ${BRAIN_HUB_DIRECTORY_CSS}
 ${BRAIN_HUB_OVERVIEW_EVIDENCE_CSS}
 ${BRAIN_HUB_HANDOFF_CSS}
+${LAYOUT_CSS}
 </style></head><body>
 <a class="btn skip" href="#main">Skip to content</a>
-<div class="frame"><header class="top"><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 28 9v14l-12 7-12-7V9Zm0 0v28M4 9l24 14M28 9 4 23" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="16" cy="16" r="3.3" fill="currentColor"/></svg>Agent Shadow Brain</div><div class="actions"><span class="chip" id="connection"><i class="dot" aria-hidden="true"></i> Connecting to workspace</span><label for="project" class="small muted">Project</label><select id="project" disabled><option>Loading…</option></select><button class="btn" id="reload" type="button">Refresh</button><button class="btn" id="menu-launch" type="button" aria-haspopup="dialog" title="Workspace actions (Ctrl or Command + K)">Actions</button><label class="hub-theme">Theme <select id="hub-theme"><option value="midnight">Midnight</option><option value="daylight">Daylight</option><option value="contrast">High contrast</option></select></label></div></header>
+<div class="frame"><aside class="hub-sidebar"><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 28 9v14l-12 7-12-7V9Zm0 0v28M4 9l24 14M28 9 4 23" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="16" cy="16" r="3.3" fill="currentColor"/></svg><span>Shadow Brain</span></div>
 <nav class="nav" id="nav" aria-label="Brain workspace"></nav>
-<span class="chip" id="stream-health" role="status" hidden></span>
+<label class="hub-theme">Theme <select id="hub-theme"><option value="midnight">Midnight</option><option value="daylight">Daylight</option><option value="contrast">High contrast</option></select></label></aside>
+<div class="hub-content"><header class="top"><div class="actions project-tools"><label for="project" class="small muted">Project</label><select id="project" disabled><option>Loading.</option></select><span class="chip" id="connection"><i class="dot" aria-hidden="true"></i> Connecting to workspace</span><span class="chip" id="stream-health" role="status" hidden></span></div>
+<div class="actions hub-tools"><button class="btn" id="reload" type="button" title="Refresh" aria-label="Refresh">Refresh</button><button class="btn" id="menu-launch" type="button" aria-haspopup="dialog" title="Workspace actions (Ctrl or Command + K)">Actions</button><button class="btn" id="layout-launch" type="button" aria-haspopup="dialog">Customize</button></div></header>
 <p class="notice" id="notice" role="status"></p>
 <main id="main" tabindex="-1"><div class="empty"><strong>Opening the workspace</strong><p>Loading the local memory and activity stores.</p></div></main>
-<footer class="footer"><span id="scope-note"></span><span>Created by <a href="https://github.com/theihtishaam" target="_blank" rel="noopener noreferrer">@theihtishaam</a> · <a href="https://www.linkedin.com/in/ihtishamdeveloper/" target="_blank" rel="noopener noreferrer">LinkedIn</a> · <a href="https://github.com/theihtishaam/agents-brain" target="_blank" rel="noopener noreferrer">Repository</a></span><span><a href="/workspace">Classic workspace</a> · <a href="/live">Activity diagnostics</a></span></footer>
+<footer class="footer"><span id="scope-note"></span><span>Created by <a href="https://github.com/theihtishaam" target="_blank" rel="noopener noreferrer">@theihtishaam</a> · <a href="https://www.linkedin.com/in/ihtishamdeveloper/" target="_blank" rel="noopener noreferrer">LinkedIn</a> · <a href="https://github.com/theihtishaam/agents-brain" target="_blank" rel="noopener noreferrer">Repository</a></span><span><a href="/workspace">Classic workspace</a> · <a href="/live">Activity diagnostics</a></span></footer></div>
 </div>
 ${HUB_MENU}
+${LAYOUT_MARKUP}
 <script>'use strict';
-` + BRAIN_HUB_CLIENT + BRAIN_HUB_LIVE + BRAIN_HUB_EXCHANGES + BRAIN_HUB_GRAPH + HUB_SHELL_CLIENT + BRAIN_HUB_VIEWS + String.raw`
+` + BRAIN_HUB_CLIENT + BRAIN_HUB_LIVE + BRAIN_HUB_EXCHANGES + BRAIN_HUB_GRAPH + HUB_SHELL_CLIENT + LAYOUT_CLIENT + BRAIN_HUB_VIEWS + String.raw`
 installHubShell();
+installLayout();
 start();
 </script></body></html>`;

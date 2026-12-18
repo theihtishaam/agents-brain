@@ -50,7 +50,7 @@ export async function readOpenCodeIndex(root: string, cursor: string | undefined
   signal.addEventListener('abort', cancel, { once: true });
   try {
     const initialization = obj(await rpc.request('initialize', { protocolVersion: 1, clientCapabilities: {},
-      clientInfo: { name: 'agent-shadow-brain', title: 'Agent Shadow Brain', version: '7.25.0' } }));
+      clientInfo: { name: 'agent-shadow-brain', title: 'Agent Shadow Brain', version: '7.26.0' } }));
     const capabilities = obj(obj(initialization.agentCapabilities).sessionCapabilities);
     if (signal.aborted) throw unavailable();
     if (initialization.protocolVersion !== 1 || !Object.hasOwn(capabilities, 'list') || !capabilities.list || typeof capabilities.list !== 'object') {

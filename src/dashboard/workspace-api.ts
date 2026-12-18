@@ -3,7 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { getGlobalBrain, type GlobalBrain } from '../brain/global-brain.js';
 import { getBrainBus } from '../brain/brain-bus.js';
 import { assembleContextWithEfficiency } from '../brain/context-efficiency.js';
-import { ProjectPolicyStore } from '../brain/project-policy.js';
+import { ProjectSessions } from '../brain/project-sessions.js';
+import { z } from 'zod';
+import { assembleContext } from '../brain/context-assembly.js';
+import { receiver, recallRules } from '../brain/recall-controls.js';
+import { WorkspaceConnections } from '../brain/workspace-connections.js';
+import { ProjectPolicyStore, toolParticipates } from '../brain/project-policy.js';
 import { MCPPresenceStore } from '../brain/mcp-presence.js';
 import { enforceProjectContext } from '../brain/project-policy-delivery.js';
 import { projectPolicyRequest } from './project-policy-api.js';
@@ -98,6 +103,11 @@ function activity(enabled: boolean, limit = 30) {
     })) : [],
   };
 }
+
+const recallPreviewInput = z.strictObject({
+  query: z.string().trim().min(1).max(2000), tool: receiver, expectedRevision: z.number().int().nonnegative(),
+  recall: recallRules.nullable(),
+});
 
 async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new TypeError('Send application/json.');
@@ -294,6 +304,19 @@ export async function handleWorkspaceRequest(req: IncomingMessage, res: ServerRe
       if (!local) return send({ error: 'Open a project-local workspace to use project controls.' }, 409);
       return send(await projectPolicyRequest(req, local.root, local.projectId, dependencies.brain!, () => body(req)));
     }
+    if (route === 'sessions/relay') {
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+      if (method !== 'GET') return send({ error: 'Use GET for the session relay.' }, 405);
+      if (!local || expectedProject !== local.projectId) return send({ error: 'Open the current project workspace.' }, 409);
+      if ((req.headers.origin && req.headers.origin !== 'http://' + req.headers.host) ||
+          ['cross-site', 'same-site'].includes(String(req.headers['sec-fetch-site']))) return send({ error: 'Use the local project workspace.' }, 403);
+      const policy = new ProjectPolicyStore(local.root, local.projectId).get();
+      const flags = (dependencies.settings ?? getFeatureSettings()).get().features;
+      const reason = !policy.relay ? 'off' : policy.participationEnabled === false ? 'paused' :
+        !flags.contextAssembly || !flags.checkpointContext ? 'disabled' : null;
+      const { items } = reason ? { items: [] } : new ProjectSessions(local.root, dependencies.brain!, undefined, policy).relay();
+      return send({ projectId: local.projectId, revision: policy.revision, reason, items });
+    }
     if (isProjectSessionRoute(route)) {
       if (!local) return send({ error: 'Open a project-local workspace to use shared sessions.', code: 'SESSION_LOCAL_PROJECT_REQUIRED' }, 409);
       if (isExactTranscriptRoute(route)) {
@@ -342,7 +365,7 @@ export async function handleWorkspaceRequest(req: IncomingMessage, res: ServerRe
     }
     const projectRoutes = ['project-profile', 'project-knowledge', 'project-skill-preview', 'project-skill-apply', 'project-feedback'];
     const writes = ['memory-review', 'memory-link', 'memory-unlink'];
-    if (!['GET', 'POST'].includes(method) || (method === 'POST' && !['context', 'context-compare', 'features', 'activity-report', ...writes, ...projectRoutes.slice(1)].includes(route))) return send({ error: 'Method not allowed.' }, 405);
+    if (!['GET', 'POST'].includes(method) || (method === 'POST' && !['context', 'context-compare', 'recall-preview', 'features', 'activity-report', ...writes, ...projectRoutes.slice(1)].includes(route))) return send({ error: 'Method not allowed.' }, 405);
     const settings = dependencies.settings ?? getFeatureSettings();
     const localActivity = () => {
       const enabled = settings.get().features.liveActivity;
@@ -419,7 +442,7 @@ export async function handleWorkspaceRequest(req: IncomingMessage, res: ServerRe
       if (local) input.projectId = local.projectId;
       return send(await reportAgentActivity(dependencies.brain ?? getGlobalBrain(), settings, input, dependencies.journal));
     }
-    if (!['overview', 'memories', 'graph', 'context', 'context-compare', 'memory', 'memory-health', 'integrations', ...writes].includes(route)) return send({ error: 'Not found.' }, 404);
+    if (!['overview', 'memories', 'graph', 'context', 'context-compare', 'recall-preview', 'memory', 'memory-health', 'integrations', ...writes].includes(route)) return send({ error: 'Not found.' }, 404);
     if (['context', 'context-compare'].includes(route) && method !== 'POST') return send({ error: 'Use POST for context assembly.' }, 405);
     if (writes.includes(route) && method !== 'POST') return send({ error: 'Use POST for memory changes.' }, 405);
 
@@ -440,6 +463,51 @@ export async function handleWorkspaceRequest(req: IncomingMessage, res: ServerRe
       brain.refresh();
       if (brain.getStorageHealth().lastError) throw new Error('The memory store could not be read. Check storage health.');
     };
+    if (route === 'recall-preview') {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+      if (method !== 'POST') return send({ error: 'Use POST to preview a brief.' }, 405);
+      if (!local || expectedProject !== local.projectId) return send({ error: 'Reload the current project.' }, 409);
+      if ((req.headers.origin && req.headers.origin !== 'http://' + req.headers.host) ||
+          ['cross-site', 'same-site'].includes(String(req.headers['sec-fetch-site']))) {
+        return send({ error: 'Preview from the local project dashboard.' }, 403);
+      }
+      const parsed = recallPreviewInput.safeParse(await body(req));
+      if (!parsed.success) return send({ error: 'Check the task, agent and proposed memory rules.' }, 400);
+      const { query, tool, expectedRevision, recall } = parsed.data;
+      const flags = settings.get().features;
+      if (!flags.contextAssembly) return send({ error: 'Enable context assembly to preview memory.' }, 403);
+      await refresh();
+      const store = new ProjectPolicyStore(local.root, local.projectId);
+      const saved = store.get();
+      if (expectedRevision !== saved.revision) return send({ error: 'Project settings changed. Reload before previewing.' }, 409);
+      if (!toolParticipates(saved, tool) || !new WorkspaceConnections(local.root, local.projectId).allows(tool)) {
+        return send({ error: 'This agent is paused or disconnected by project policy.' }, 403);
+      }
+      const shared = { projectId: local.projectId, query, profile: 'adaptive' as const, tokenBudget: 900,
+        maxEntries: 6, features: flags, annotations: annotationStore.get(), feedback: new ProjectFeedbackStore(local.root, brain).get() };
+      const conflicts: { excerpt: string; source?: string }[][] = [];
+      const preview = (policy: typeof saved, review = false) => {
+        const options = enforceProjectContext(local.root, brain, policy, shared, undefined, tool, review ? pairs => {
+          for (const pair of pairs) {
+            const rows = pair.map(id => brain.getEntry(id));
+            if (rows.every(row => row?.projectId === local.projectId)) {
+              conflicts.push(rows.map(row => ({ excerpt: row!.content.slice(0, 320),
+                source: normalizeMemorySources(row!.metadata, {limit: 1, maxChars: 180})[0] })));
+            }
+          }
+        } : undefined);
+        const pack = assembleContext(brain, options);
+        return { tokens: pack.budget.estimatedTokens, budget: pack.budget.tokenBudget,
+          handoff: !!(pack.relay || pack.continuation), filters: pack.policy?.screening,
+          entries: pack.entries.map(row => ({ id: row.id, category: row.category, excerpt: row.excerpt.slice(0, 220),
+            source: row.sources[0], agent: row.agentTool, testReference: row.testReference })), markdown: pack.markdown, warnings: pack.warnings };
+      };
+      const current = preview(saved);
+      const proposed = preview({ ...saved, recall: recall ?? undefined }, true);
+      if (store.get().revision !== saved.revision) return send({ error: 'Project settings changed during preview.' }, 409);
+      return send({ projectId: local.projectId, revision: saved.revision, tool, current, proposed, conflicts });
+    }
     if (route === 'context' || route === 'context-compare') {
       const input = await body(req);
       const options = parseContextRequest(input);
@@ -525,7 +593,7 @@ export async function handleWorkspaceRequest(req: IncomingMessage, res: ServerRe
         if (sources(entry).length) quality.sourceBacked++;
         if (annotations.reviews[entry.id]?.projectId === entry.projectId) quality.reviewed++;
       }
-      return send({ version: '7.25.0', demo: dependencies.demo === true,
+      return send({ version: '7.26.0', demo: dependencies.demo === true,
         projectKit: local ? { available: true, projectId: local.projectId, projectName: local.projectName, root: local.root, storagePath: local.storagePath } : { available: false },
         totals: { projects: projects.length, memories: local ? inventory.length : brain.getStats().totalEntries, agents: facets.agents.length },
         projects, ...localActivity(), storageHealth: brain.getStorageHealth(),
