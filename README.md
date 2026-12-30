@@ -4,6 +4,78 @@ Pick up a task in a different coding agent without writing the handoff from scra
 
 [![npm version](https://img.shields.io/npm/v/@theihtisham/agent-shadow-brain?logo=npm&label=npm)](https://www.npmjs.com/package/@theihtisham/agent-shadow-brain) [![Total npm downloads](https://img.shields.io/npm/dt/%40theihtisham%2Fagent-shadow-brain?label=Total%20Downloads&color=087f73)](https://www.npmjs.com/package/@theihtisham/agent-shadow-brain) [![Follow Ihtisham Ahmad on GitHub](https://img.shields.io/github/followers/theihtishaam?label=Follow%20%40theihtishaam&style=social)](https://github.com/theihtishaam) [![Star Agent Shadow Brain on GitHub](https://img.shields.io/github/stars/theihtishaam/agents-brain?style=social)](https://github.com/theihtishaam/agents-brain)
 
+**7.29.0-rc.2 is a prerelease.** [Try the retry demo](#has-another-agent-already-tried-this-fix) · [Set up a project](#set-up-a-project) · [Use the stable version](#open-brain-hub) · [Read the release notes](docs/launch/RELEASE_NOTES_v7.29.0-rc.2.md)
+
+## Has another agent already tried this fix?
+
+Suppose a checkout service generates a different request ID on every retry. One agent fixes the bug and changes a setting. Another gets the same test passing by editing only `retry.mjs`. Later, someone restores the failing version. **Retry history** holds the repeated check before it starts and points to the passing attempt that differs by just one file.
+
+Run the example with Node.js 22.13+ in the 22.x line, 24.x or 26+. Choose a new filename for the offline report.
+
+```sh
+npx --yes --package @theihtisham/agent-shadow-brain@7.29.0-rc.2 asb project retry --demo --html retry-history.html
+```
+
+Open **retry-history.html** in a browser. The first check fails intentionally, two pass, and the fourth attempt is held. The demo exits 0 when it verifies that sequence. It uses a temporary project, scripted agent names and no model calls.
+
+If the prerelease is unavailable on npm, [run the demo from a built checkout](docs/launch/RELEASE_NOTES_v7.29.0-rc.2.md#reproduce-a-held-retry).
+
+![Retry history showing a repeat of the first failure and a closest pass on attempt 3 with only retry.mjs changed](docs/assets/7.29.0-retry.png)
+
+## Set up a project
+
+For repeated use, install the prerelease CLI. The npm `next` tag can move. Check the version or substitute `@7.29.0-rc.2` for `@next` to pin the version shown here.
+
+```sh
+npm install --global @theihtisham/agent-shadow-brain@next
+asb --version
+```
+
+In a trusted project, replace these paths and the test command with your own. The first command runs the check with your account's permissions. The second reads the history without launching the check.
+
+```sh
+asb project retry --task checkout --agent "Gemini CLI" --watch src/retry.mjs --check-file tests/checkout.test.mjs --run -- node tests/checkout.test.mjs
+asb project retry --task checkout
+```
+
+Keep the task ID, watched paths and command consistent across agents. A held repeat exits 3. Use `--force` before `--` for an intentional rerun. A changed test or command starts a separate comparison. Mixed outcomes for the same state remain visible and allow a rerun. The closest pass is a starting point for inspection. Changes outside the declared files can also affect a test.
+
+Keep `.shadow-brain/` out of version control. For a report without names, paths or dates, run `asb project retry --task checkout --share comparison.html`. Review it before sharing.
+
+**Connect another agent.** With project sharing enabled, a named MCP client can call the read-only `project_retry_check` tool. Client names are labels supplied by the caller. [Set up stdio and check permissions](docs/launch/RELEASE_NOTES_v7.29.0-rc.2.md#let-another-client-inspect-eligible-results) or [serve only the lookup over authenticated loopback HTTP](docs/launch/RELEASE_NOTES_v7.29.0-rc.2.md#connect-over-loopback-http).
+
+## Hit a limit? Find a session that can continue.
+
+Choose an interrupted agent and leave room for the next reply. **Resume after a limit** checks the saved checkpoint against the available space in each destination. If the whole checkpoint fits, copy the task, completed work, rules and next steps together.
+
+```sh
+asb project rescue --demo
+```
+
+In the built-in example, 900 remaining tokens minus a 512-token reserve leave 388 for the handoff. All 14 items fit in 304 estimated tokens. The local comparison makes no model calls.
+
+![Find a destination for a complete checkpoint and reserve space for a reply](docs/assets/7.28.0-rescue.png)
+
+[Try it, add a context budget to MCP, or configure recovery after compaction](docs/launch/RELEASE_NOTES_v7.28.0.md)
+
+## What will your next agent miss?
+
+The first agent applied a migration and saved **Do not publish**. In the sample checkout, a standard brief delivered 5 of 14 items intact. Both the migration and the final rule were missing.
+
+**Handoff Check** shows what each agent would receive before you switch. Open **Session relay** in Brain Hub, choose **Try a sample handoff** on an empty relay, or use the prerelease CLI.
+
+```sh
+asb project handoff-check --demo
+```
+
+![Handoff Check comparing standard and protected delivery for a synthetic checkout](docs/assets/7.27.0-handoff-check.png)
+
+In this example, **Protect handoffs** keeps all 14 items together on three delivery paths. It holds the other two because of a deliberately small project budget. You can copy a ready handoff, share just the counts, or turn protection on for the project. No model calls are needed to run the check.
+
+[Run the example and check your project](docs/launch/RELEASE_NOTES_v7.27.0.md) · [See the research and comparison with 15 projects](docs/launch/HANDOFF_RESEARCH_AND_PLAN.md)
+
+## Explore Brain Hub
+
 ![Brain Hub with four agents, shared handoffs and the current context budget](docs/assets/7.26.0-overview.png)
 
 *Version 7.26.0 running on a sample checkout project with four scripted MCP clients.* [Compare dashboards and inspect a handoff](docs/launch/RELEASE_NOTES_v7.26.0.md#dashboard-comparison)
@@ -24,17 +96,15 @@ Relay is opt-in for each project. It skips private chats, raw transcripts and co
 
 Use **Customize** to reorder or hide panels, choose a landing page, adjust spacing and colors, or switch to Focus or Monitor. Layout preferences stay in your browser. Sharing settings belong to the project.
 
-## Try it
+## Open Brain Hub
 
-Use Node.js 22.13 or later in the 22.x line, 24.x, or 26+. To run the dashboard from this checkout, install the dependencies and build it first.
+From your project directory, start the dashboard with the npm `next` prerelease.
 
 ```sh
-npm ci
-npm run build
-node dist/cli.js project workspace . --port 62595
+npx --yes --package @theihtisham/agent-shadow-brain@next asb project workspace . --port 62595
 ```
 
-For the latest published version, run this from your project folder. Features available on npm may differ from this checkout.
+For the **stable version**, use `latest`. Some prerelease features may be unavailable.
 
 ```sh
 npx --yes --package @theihtisham/agent-shadow-brain@latest shadow-brain project workspace . --port 62595
@@ -45,7 +115,7 @@ npx --yes --package @theihtisham/agent-shadow-brain@latest shadow-brain project 
 3. In **Context**, ask “Which request ID should a retry use?” Open the cited passage to see the original note.
 4. In **Setup → Host connections**, connect a supported agent and reload it if prompted. Ask it to use `project_brief` to answer the same question. Connect a second agent to the same folder and it can read the same source.
 
-You can start with a single sentence. The project keeps its data in `.shadow-brain` and reopens it the next time you start the portal in that folder. [Install options and quickstart](https://github.com/theihtishaam/agents-brain/blob/v7.25.0/docs/QUICKSTART.md)
+You can start with a single sentence. The project keeps its data in `.shadow-brain` and reopens it the next time you start the portal in that folder. [Install options and quickstart](docs/QUICKSTART.md)
 
 ## When a shared brain helps
 
@@ -60,9 +130,9 @@ You can start with a single sentence. The project keeps its data in `.shadow-bra
 
 Four scripted clients asked the same question about a release checklist. Each started with one of four facts. With separate stores, each reply cited its own fact. With the facts in one shared store, every reply cited all four. A citation counted only when the reply included the expected text, source and memory ID.
 
-![With separate stores the four clients cited one fact apiece. With one shared store each cited retry budget, migration approval, canary region and rollback owner.](https://raw.githubusercontent.com/theihtishaam/agents-brain/v7.25.0/docs/assets/7.25.0-citation-map.png)
+![With separate stores the four clients cited one fact apiece. With one shared store each cited retry budget, migration approval, canary region and rollback owner.](docs/assets/7.25.0-citation-map.png)
 
-That’s **4 of 16 possible citations** across separate stores and **16 of 16** in the shared store. Both setups completed four tool calls. This experiment measures how much known evidence reached the clients. [Receipts](https://github.com/theihtishaam/agents-brain/blob/v7.25.0/docs/evaluation/SHARED_BRIEF_v7.25.0.json) · [Reproduce the comparison](https://github.com/theihtishaam/agents-brain/blob/v7.25.0/docs/VISUAL_GUIDE_v7.25.0.md#four-facts-two-setups)
+That’s **4 of 16 possible citations** across separate stores and **16 of 16** in the shared store. Both setups completed four tool calls. This experiment measures how much known evidence reached the clients. [Receipts](docs/evaluation/SHARED_BRIEF_v7.25.0.json) · [Reproduce the comparison](docs/VISUAL_GUIDE_v7.25.0.md#four-facts-two-setups)
 
 We also ran both retrieval profiles against 14 cases, including identifiers, duplicate notes, excluded records and a tight context budget.
 
@@ -72,25 +142,25 @@ We also ran both retrieval profiles against 14 cases, including identifiers, dup
 | Mean fraction of relevant records in the first five results | 0.679 | 1.000 |
 | Context-budget violations | 0 | 0 |
 
-These results come from the included fixtures. Model answer quality, token bills and time saved depend on the task and host. [Case-by-case results and method](https://github.com/theihtishaam/agents-brain/blob/v7.25.0/docs/evaluation/CONTEXT_EVALUATION_v7.25.0.md)
+These results come from the included fixtures. Model answer quality, token bills and time saved depend on the task and host. [Case-by-case results and method](docs/evaluation/CONTEXT_EVALUATION_v7.25.0.md)
 
 ## Continue where another agent stopped
 
 Suppose you investigate a checkout failure in Codex and want to finish it in Claude Code. Ask Codex to save a checkpoint with the retry constraint, what it tested and the next failing case. In Claude Code, request the handoff for that task. The new session links back to the original, so you can check the earlier decision or take a different approach. **Copy handoff for any agent** also gives you a plain-text version.
 
-![The Sessions screen recovers two shared updates from a checkout investigation. The next check is to retry the failed network request with the same request ID.](https://raw.githubusercontent.com/theihtishaam/agents-brain/v7.25.0/docs/assets/7.25.0-handoff-guide.png)
+![The Sessions screen recovers two shared updates from a checkout investigation. The next check is to retry the failed network request with the same request ID.](docs/assets/7.25.0-handoff-guide.png)
 
-If work stops before a checkpoint, **Continue from last shared update** can recover progress the host already shared. For word-for-word history, enable **Exact shared conversation history** and enroll a compatible chat. Codex also lets you follow a selected native conversation for the duration of its local connection. Detection alone gives the dashboard no access to an app’s private chats. [Capture, limits and handoffs](https://github.com/theihtishaam/agents-brain/blob/v7.25.0/docs/SESSIONS.md)
+If work stops before a checkpoint, **Continue from last shared update** can recover progress the host already shared. For word-for-word history, enable **Exact shared conversation history** and enroll a compatible chat. Codex also lets you follow a selected native conversation for the duration of its local connection. Detection alone gives the dashboard no access to an app’s private chats. [Capture, limits and handoffs](docs/SESSIONS.md)
 
 ## Inside the Brain Hub
 
-![Three registered test workspaces with distinct tool connections, latest shared chats and recorded outcomes](https://raw.githubusercontent.com/theihtishaam/agents-brain/v7.25.0/docs/assets/7.25.0-workspaces.png)
+![Three registered test workspaces with distinct tool connections, latest shared chats and recorded outcomes](docs/assets/7.25.0-workspaces.png)
 
 **Workspaces** shows which project a host reported to, its latest shared chat and any recorded outcomes. Open a workspace to browse its files, notes and sessions. On the brain graph, select a memory point to inspect its source or select a host to inspect recorded traffic.
 
-![Context view showing what made it into a project briefing and its estimated budget](https://raw.githubusercontent.com/theihtishaam/agents-brain/v7.25.0/docs/assets/7.25.0-context.png)
+![Context view showing what made it into a project briefing and its estimated budget](docs/assets/7.25.0-context.png)
 
-**Context** shows what was selected for a brief and how much space it takes. **Usage** shows tokens when a host reports them. An empty token field means the host has supplied no measurement. [Dashboard tour](https://github.com/theihtishaam/agents-brain/blob/v7.25.0/docs/VISUAL_GUIDE_v7.25.0.md) · [Capabilities and limits](https://github.com/theihtishaam/agents-brain/blob/v7.25.0/docs/FEATURES_AND_LIMITS.md)
+**Context** shows what was selected for a brief and how much space it takes. **Usage** shows tokens when a host reports them. An empty token field means the host has supplied no measurement. [Dashboard tour](docs/VISUAL_GUIDE_v7.25.0.md) · [Capabilities and limits](docs/FEATURES_AND_LIMITS.md)
 
 ## Connect your agent
 
@@ -100,10 +170,10 @@ The local server speaks MCP (Model Context Protocol). Point participating client
 shadow-brain project config . --target codex
 ```
 
-Use the `shadow-brain` command after a global install, or run it through `npx` as above. Project setup is available for Codex, Claude Code, OpenCode and supported VS Code/Copilot and Kilo Code configurations. Cline, OpenClaw and DeepSeek Harness have manual recipes. The integration guide lists what each host can share and where approval or a restart is needed. [Host compatibility](https://github.com/theihtishaam/agents-brain/blob/v7.25.0/docs/INTEGRATIONS.md) · [Troubleshooting](https://github.com/theihtishaam/agents-brain/blob/v7.25.0/docs/TROUBLESHOOTING.md)
+Use the `shadow-brain` command after a global install, or run it through `npx` as above. Project setup is available for Codex, Claude Code, OpenCode and supported VS Code/Copilot and Kilo Code configurations. Cline, OpenClaw and DeepSeek Harness have manual recipes. The integration guide lists what each host can share and where approval or a restart is needed. [Host compatibility](docs/INTEGRATIONS.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
 ## Project and maintainer
 
 I’m Ihtisham Ahmad. If Shadow Brain helped you pick up unfinished work, you can star the repository. If a handoff lost something important, open an issue with the host name and the step where it happened. [Star Agent Shadow Brain](https://github.com/theihtishaam/agents-brain) · [Report an issue](https://github.com/theihtishaam/agents-brain/issues) · [Follow me on GitHub](https://github.com/theihtishaam) · [LinkedIn](https://www.linkedin.com/in/ihtishamdeveloper/)
 
-[All guides](docs/README.md) · [Release notes](docs/launch/RELEASE_NOTES_v7.26.0.md) · [Downloads and coverage](docs/STATS.md) · [MIT license](LICENSE)
+[All guides](docs/README.md) · [7.29.0-rc.2 release notes](docs/launch/RELEASE_NOTES_v7.29.0-rc.2.md) · [Changelog](CHANGELOG.md) · [Downloads and coverage](docs/STATS.md) · [MIT license](LICENSE)

@@ -1,4 +1,7 @@
+import { HANDOFF_CHECK_CLIENT, HANDOFF_CHECK_CSS } from './brain-hub-handoff-check.js';
+
 export const RELAY_CSS = String.raw`
+${HANDOFF_CHECK_CSS}
 .relay-wrap{display:grid;gap:16px;grid-template-columns:minmax(0,1fr) minmax(270px,320px);align-items:start}
 .relay-stack{display:grid;gap:14px;min-width:0}
 .relay-intro{display:flex;gap:18px;flex-wrap:wrap;align-items:center;padding:20px;border:1px solid var(--border);border-radius:12px;
@@ -24,9 +27,11 @@ export const RELAY_CSS = String.raw`
 `;
 
 export const RELAY_CLIENT = String.raw`
+${HANDOFF_CHECK_CLIENT}
 let relayFilter='',relayPageIndex=0,relayGapsOnly=false;
 function relayGaps(item){return [!item.evidence&&'evidence',!item.nextStep&&'a next step'].filter(Boolean);}
 function invalidateRelay(){
+  clearHandoffCheck();
   state.relay=null;
   if(state.context?.relay||state.comparison?.adaptive?.relay){
     state.context=null;state.comparison=null;
@@ -34,6 +39,7 @@ function invalidateRelay(){
 }
 function installRelay(feed){
   const changed=JSON.stringify(state.relay)!==JSON.stringify(feed);
+  if(changed)clearHandoffCheck('Shared work changed. Check the handoff again.');
   const shown=state.context?.relay??state.comparison?.adaptive?.relay;
   if(shown&&(feed.reason||!feed.items.some(item=>item.sessionId===shown.sessionId&&item.revision===shown.revision))){
     invalidateRelay();status('Shared progress changed. Preview again for current results.');
@@ -89,7 +95,7 @@ function relayCard(item){
     (details.length?'<dl class="facts">'+details.map(pair=>fact(...pair)).join('')+'</dl>':'')+
     '<div class="row"><small class="mono muted">Revision '+fmt(item.revision)+'</small><div class="actions">'+
     action('relay-open','Open source','quiet','data-id="'+esc(item.sessionId)+'"')+
-    action('relay-copy','Copy for agent','','data-id="'+esc(item.sessionId)+'"')+'</div></div></article>';
+    (state.policy?.policy.relay?.protect?'':action('relay-copy','Copy for agent','','data-id="'+esc(item.sessionId)+'"'))+'</div></div></article>';
 }
 function relayControls(config){
   const modes=[['off','Standard checkpoint matching'],['checkpoints','Relay recent checkpoints'],['notes','Relay checkpoints and notes']];
@@ -97,6 +103,8 @@ function relayControls(config){
   return panel('Project sharing','<form class="form panel-body" data-form="relay-config" data-id="'+state.policy.policy.revision+'">'+
     '<label>Briefing source<select name="mode">'+modes.map(([value,label])=>'<option value="'+value+'" '+(mode===value?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
     '<label>Relay window<select name="days">'+[1,7,30].map(d=>'<option value="'+d+'" '+((config?.days??7)===d?'selected':'')+'>'+d+(d===1?' day':' days')+'</option>').join('')+'</select></label>'+
+    '<label class="rule-toggle"><span>Protect handoffs<small id="relay-protect-info">Share the full checkpoint, including completed work and rules. Hold delivery if it cannot fit, repeats a completed step, lacks evidence or a next step, or has a newer note.</small></span>'+
+      '<input type="checkbox" name="protect" aria-label="Protect handoffs" aria-describedby="relay-protect-info" '+(config?.protect?'checked':'')+'></label>'+
     '<p class="small muted">Relay replaces standard checkpoint matching in adaptive briefs. Only unfinished, shared work is eligible. Notes can include existing progress saved in Sessions.</p>'+
     submit('Save project settings')+view('setup','Manage chat access')+'</form>')+
     panel('Connect an agent','<div class="panel-body stack"><p>Point each MCP client at this project and request a <code>project_brief</code> with a short task or file name.</p>'+
@@ -131,7 +139,7 @@ function relayPage(){
       (preview.markdown?'<pre>'+esc(preview.markdown)+'</pre>':'')+'<div class="actions">'+(preview.markdown?action('copy-pack','Copy brief'):'')+view('context','Inspect context')+'</div>'+'</div>',chip(fmt(preview.budget.estimatedTokens)+' est. tokens')):'');
   const pages=rows.length>8?'<div class="row">'+action('relay-page','Previous','','data-page="'+(page-1)+'" '+(!page?'disabled':''))+
     '<span>Page '+(page+1)+' of '+Math.ceil(rows.length/8)+'</span>'+action('relay-page','Next','','data-page="'+(page+1)+'" '+((page+1)*8>=rows.length?'disabled':''))+'</div>':'';
-  return head+'<div class="relay-wrap"><div class="relay-stack">'+intro+(feed.reason?'':lookup+filters)+
+  return head+'<div class="relay-wrap"><div class="relay-stack">'+handoffCheckPanel(feed,policy)+intro+(feed.reason?'':lookup+filters)+
     (rows.length?rows.slice(page*8,page*8+8).map(relayCard).join('')+pages:items.length?empty('No handoffs match these filters','Choose another source or reset the filters.',action('relay-clear','Reset filters')):panel('Start a handoff',empty('Save progress in Sessions',
       'Open a project conversation, record a note or save a checkpoint with a next step. Keep credentials out of shared work.',view('sessions','Open sessions'))))+
     '</div><aside class="relay-stack">'+relayControls(policy.relay)+'</aside></div>';
@@ -143,6 +151,7 @@ async function reloadRelay(){
   return feed;
 }
 async function copyRelay(id){
+  if(state.policy?.policy.relay?.protect)throw new Error('Use Handoff Check to copy a protected handoff.');
   const prior=state.relay?.items.find(row=>row.sessionId===id);
   const current=(await reloadRelay()).items.find(row=>row.sessionId===id);
   if(!prior||!current||current.revision!==prior.revision){render(true);throw new Error('Sharing or progress changed. Review the updated list before copying.');}

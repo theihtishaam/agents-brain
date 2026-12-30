@@ -85,6 +85,11 @@ export async function serveMCPStdio(
       }
       return;
     }
+    // This transport is session-based. An auto-negotiating client can fall
+    // back to initialize after the standard method-not-found response.
+    if (request.method === 'server/discover') {
+      await error(request.id, -32601, 'Method not found: server/discover'); return;
+    }
     if (request.method === 'initialize') {
       if (initialized) { await error(request.id, -32600, 'Already initialized.'); return; }
       if (typeof request.params?.protocolVersion !== 'string' || !record(request.params.clientInfo) || !record(request.params.capabilities) ||

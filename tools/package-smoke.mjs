@@ -35,7 +35,8 @@ const pack = Array.isArray(packOutput) ? packOutput[0] : Object.values(packOutpu
 const tarball = path.join(sandbox, pack.filename);
 assert.equal('sha512-' + createHash('sha512').update(fs.readFileSync(tarball)).digest('base64'), pack.integrity);
 assert(pack.files.some(file => file.path === 'dist/brain/global-brain.js'));
-for (const file of ['commands', 'brain/recall-controls', 'dashboard/brain-hub-recall', 'brain/session-relay', 'brain/relay-hook', 'dashboard/brain-hub-relay', 'dashboard/brain-hub-layout', 'activity-cli', 'curation-cli', 'project-cli', 'brain/activity-journal', 'brain/memory-annotations', 'brain/mcp-stdio',
+for (const file of ['commands', 'brain/rescue', 'brain/rescue-hook', 'brain/rescue-cli', 'dashboard/brain-hub-rescue', 'brain/relay-render', 'brain/handoff-check', 'brain/handoff-check-cli', 'brain/handoff-example', 'dashboard/brain-hub-handoff-check', 'brain/recall-controls', 'dashboard/brain-hub-recall', 'brain/session-relay', 'brain/relay-hook', 'dashboard/brain-hub-relay', 'dashboard/brain-hub-layout', 'activity-cli', 'curation-cli', 'project-cli', 'brain/activity-journal', 'brain/memory-annotations', 'brain/mcp-stdio',
+  'brain/retry', 'brain/retry-cli', 'brain/retry-client', 'brain/retry-report', 'brain/retry-mcp', 'brain/retry-http',
   'brain/context-retrieval', 'brain/context-request', 'brain/client-config', 'brain/memory-inspection', 'brain/memory-mcp-content', 'brain/mcp-presence', 'brain/workspace-directory',
   'brain/project-kit', 'brain/project-kit-paths', 'brain/project-kit-inspection', 'brain/project-memory', 'brain/project-feedback',
   'brain/project-source-intake', 'brain/project-source-contract', 'brain/model-usage', 'dashboard/project-source-api',
@@ -48,12 +49,19 @@ for (const file of ['commands', 'brain/recall-controls', 'dashboard/brain-hub-re
   assert(pack.files.some(entry => entry.path === 'dist/' + file + '.js'), 'missing packaged module ' + file);
   assert(pack.files.some(entry => entry.path === 'dist/' + file + '.d.ts'), 'missing packaged declaration ' + file);
 }
-assert(pack.files.some(file => file.path === `docs/launch/RELEASE_NOTES_v${expected.version}.md`));
-for (const file of ['tools/verify-session-relay.mjs', ...['before', 'overview', 'relay', 'layout', 'mobile', 'brain-controls', 'conflicts', 'controls-mobile']
+for (const version of [expected.version, '7.29.0-rc.1', '7.28.0', '7.27.0']) {
+  const notes = `docs/launch/RELEASE_NOTES_v${version}.md`;
+  assert(pack.files.some(file => file.path === notes && file.size > 0), 'Missing release notes ' + notes);
+}
+for (const file of ['tools/verify-rescue.mjs', 'tools/verify-rescue-hook.mjs', 'tools/verify-context-guard.mjs', 'docs/assets/7.28.0-rescue.png', 'tools/verify-session-relay.mjs', 'tools/verify-handoff-check.mjs', 'docs/launch/HANDOFF_RESEARCH_AND_PLAN.md', 'docs/assets/7.27.0-handoff-check.png', ...['before', 'overview', 'relay', 'layout', 'mobile', 'brain-controls', 'conflicts', 'controls-mobile']
   .map(view => 'docs/assets/7.26.0-' + view + '.png')]) {
   assert(pack.files.some(entry => entry.path === file && entry.size > 0), 'Missing release asset ' + file);
 }
 const bundledNames = ['shadow-workflow', 'shadow-implement', 'shadow-debug', 'shadow-review', 'shadow-research', 'shadow-release'];
+for (const file of ['tools/verify-retry.mjs', 'tools/verify-retry-mcp.mjs', 'tools/verify-retry-http.mjs', 'tools/verify-retry-cli.mjs', 'tools/verify-retry-report.mjs', 'tools/verify-portable-retry.mjs',
+  'docs/assets/7.29.0-retry.png', 'docs/launch/retry-history.html', 'docs/launch/retry-share.html']) {
+  assert(pack.files.some(entry => entry.path === file && entry.size > 0), 'Missing retry asset ' + file);
+}
 for (const name of bundledNames) assert(pack.files.some(file => file.path === `skills/${name}/SKILL.md`));
 assert(pack.files.some(file => file.path === 'docs/assets/context-flow-v7.2.png'));
 assert(pack.files.some(file => file.path === 'docs/WORKSPACE.md'));
@@ -96,6 +104,8 @@ const runNode = (args, status = 0, input, configDir = path.join(sandbox, 'config
 const cli = path.join(installed, 'dist', 'cli.js');
 assert.match(fs.readFileSync(cli, 'utf8'), /^#!\/usr\/bin\/env node/);
 assert.equal(runNode([cli, '--version']).trim(), expected.version);
+assert.match(runNode([cli, 'project', 'rescue', '--demo']), /with all 14 items/);
+assert.match(runNode([cli, 'project', 'handoff-check', '--demo']), /Do not publish/);
 runNode([cli, 'demo', 'workspace', '--port', '-1'], 1);
 assert.match(runNode([cli, '--help']), /storage-health/);
 assert(!fs.existsSync(path.join(sandbox, 'config')), 'help/version must not load or create configuration');

@@ -155,6 +155,11 @@ function handleClick(event){
     }
     case 'recall-preset':recallPreset(data.preset);break;
     case 'recall-clear':clearReceiver();break;
+    case 'handoff-example':void mutation(()=>tryHandoffExample(),button);break;
+    case 'rescue-example':void mutation(()=>runRescue(),button);break;
+    case 'rescue-copy':void mutation(copyRescue,button);break;
+    case 'handoff-check-copy':void mutation(()=>copyCheckedHandoff(Number(data.row)),button);break;
+    case 'handoff-check-counts':void mutation(()=>copyCheckedHandoff(),button);break;
     case 'relay-filter':relayFilter=data.tool;relayPageIndex=0;render(true);$(button.id)?.focus();break;
     case 'relay-gaps':relayGapsOnly=!relayGapsOnly;relayPageIndex=0;render(true);$('relay-gaps')?.focus();break;
     case 'relay-clear':relayGapsOnly=false;relayFilter='';relayPageIndex=0;render(true);$('relay-filter-0')?.focus();break;
@@ -272,10 +277,13 @@ function handleSubmit(event){
   if(kind==='usage-filter'){applyUsageFilters(form);return;}
   const tasks={
     'recall-controls':()=>applyRecallForm(form,target,button),
+    'handoff-check':()=>runHandoffCheck(form),
+    'rescue':()=>runRescue(form),
     'relay-config':async()=>{
       if(Number(target.dataset.id)!==state.policy?.policy.revision)throw new Error('Reload the current project settings first.');
       const mode=field(form,'mode');
-      await saveProjectPolicy({kind:'set-relay',relay:mode==='off'?null:{days:Number(form.get('days')),includeNotes:mode==='notes'}});
+      if(mode==='off'&&form.has('protect'))throw new Error('Choose a relay source for protected delivery or clear Protect handoffs to use standard matching.');
+      await saveProjectPolicy({kind:'set-relay',relay:mode==='off'?null:{days:Number(form.get('days')),includeNotes:mode==='notes',...(form.has('protect')?{protect:true}:{})}});
       relayFilter='';relayPageIndex=0;relayGapsOnly=false;await reloadRelay();return 'Project sharing updated.';
     },
     'relay-preview':async()=>{

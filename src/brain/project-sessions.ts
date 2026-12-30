@@ -124,15 +124,15 @@ export class ProjectSessions {
   }
 
   /** One consistent SQLite snapshot, using only records already shared with the project. */
-  relay(terms?: string[], excludeActor?: string) {
+  relay(terms?: string[], excludeActor?: string, retainSessions = false) {
     const policy = this.policy;
     const config = policy?.relay;
     const empty = { ambiguous: false, items: [] };
     if (!policy || !config || policy.participationEnabled === false) return empty;
-    return this.run(() => this.db.read(() => this.relaySnapshot(policy, terms, excludeActor)) ?? empty);
+    return this.run(() => this.db.read(() => this.relaySnapshot(policy, terms, excludeActor, retainSessions)) ?? empty);
   }
 
-  private relaySnapshot(policy: ProjectPolicy, terms?: string[], excludeActor?: string) {
+  private relaySnapshot(policy: ProjectPolicy, terms?: string[], excludeActor?: string, retainSessions = false) {
     const config = policy.relay!;
     const now = this.now();
     const rows = this.db.list<SessionRecord>('sessions');
@@ -167,7 +167,7 @@ export class ProjectSessions {
       const item = relayItem(row, cp, message, config, now, inherited);
       if (item && allowed(item.sourceTool)) candidates.push({ item, goal: row.goal });
     }
-    return rankRelay(candidates, terms);
+    return rankRelay(candidates, terms, retainSessions);
   }
 
   relatedHandoff(terms: string[]) {

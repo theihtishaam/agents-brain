@@ -1,13 +1,18 @@
 # Agent Shadow Brain documentation
 
-Agent Shadow Brain 7.25.0 provides a local workspace, CLI, and standalone MCP service for project memory, task context, and generated project skills.
+Agent Shadow Brain provides a local workspace, CLI and standalone MCP service for project memory, task context and generated project skills.
+
+**7.29.0-rc.2** — [Compare retries across named clients and find the closest passing attempt](launch/RELEASE_NOTES_v7.29.0-rc.2.md).
 
 ## Start and use the workspace
 
 | Guide | Use it to |
 | --- | --- |
+| [Resume after a limit](launch/RELEASE_NOTES_v7.28.0.md) | Choose a destination, reserve space and recover a shared checkpoint after compaction. |
+| [Handoff Check](launch/RELEASE_NOTES_v7.27.0.md) | Compare fresh handoffs, inspect missing steps and protect automatic delivery. |
+| [Research and implementation plan](launch/HANDOFF_RESEARCH_AND_PLAN.md) | Review the evidence, 15 adjacent projects, alternatives and acceptance checks. |
 | [Source intake](SOURCE_INTAKE.md) | Paste notes, review corrections, import simple conversations and inspect original evidence. |
-| [Visual guide](VISUAL_GUIDE_v7.25.0.md) | See the latest browser captures and reproduce the shared briefing comparison. |
+| [Visual guide](VISUAL_GUIDE_v7.25.0.md) | See the 7.25.0 browser captures and reproduce the shared briefing comparison. |
 | [Quickstart](QUICKSTART.md) | Install the exact version, launch the synthetic demo, and open your project workspace. |
 | [Project Kit](PROJECT_KIT.md) | Inspect one project, save local knowledge, and preview and apply a tailored skill. |
 | [Context Lab](CONTEXT_LAB.md) | Assemble, inspect, compare, and copy a task brief. |

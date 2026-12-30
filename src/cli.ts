@@ -16,7 +16,7 @@ function localArgs(args: string[], names: string[], stdio = false) {
 }
 
 async function main([command, ...args]: string[]) {
-  if ((command === '-V' || command === '--version') && !args.length) { console.log('7.26.0'); return; }
+  if ((command === '-V' || command === '--version') && !args.length) { console.log('7.29.0-rc.2'); return; }
   if (command === 'mcp' && args.includes('--stdio')) {
     const input = localArgs(args, ['client-id', 'project-id', 'db', 'settings'], true);
     if (input) {
@@ -25,6 +25,18 @@ async function main([command, ...args]: string[]) {
       return runMemoryMCPStdio({ projectDir: directory, clientId: option('client-id'), projectId: option('project-id'),
         dbPath: option('db'), settingsPath: option('settings') });
     }
+  }
+  if (command === 'project' && ['handoff-check', 'rescue', 'rescue-hook', 'retry'].includes(args[0])) {
+    const { Command } = await import('commander');
+    const { registerHandoffCheck } = await import('./brain/handoff-check-cli.js');
+    const project = new Command('shadow-brain project');
+    const { registerRescue } = await import('./brain/rescue-cli.js');
+    const { registerRetry } = await import('./brain/retry-cli.js');
+    registerHandoffCheck(project);
+    registerRescue(project);
+    registerRetry(project);
+    await project.parseAsync(args, { from: 'user' });
+    return;
   }
   if (command === 'project' && args[0] === 'relay-hook') {
     const input = localArgs(args.slice(1), ['target']);

@@ -8,8 +8,9 @@ import * as path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { MCPRequest, MCPResponse, MCPTool, MCPServerOptions, SymbolInfo } from '../types.js';
 import type { GlobalBrain } from './global-brain.js';
-import type { FeatureSettingsStore } from './feature-settings.js';
+import { FeatureSettingsStore } from './feature-settings.js';
 import type { ContextPack } from './context-assembly.js';
+import { estimateAdaptiveTokens } from './context-retrieval.js';
 import { validContextMemoryIds, type ActivityEventInput } from './activity-journal.js';
 import { parseContextRequest } from './context-request.js';
 import { inspectMemory, inspectMemoryHealth, requireMemoryIdentifier } from './memory-inspection.js';
@@ -27,6 +28,8 @@ import { ProjectSessionError } from './project-session-contract.js';
 import { ProjectSessions } from './project-sessions.js';
 import { PROJECT_BRIEF_INSTRUCTION, PROJECT_HANDOFF_INSTRUCTIONS } from './workflow-skills.js';
 import { ProjectPolicyError, ProjectPolicyStore, toolParticipates, type ProjectPolicy } from './project-policy.js';
+import { retryAccess, retryLookup, retryTool } from './retry-mcp.js';
+import { retryReaderLabels } from './retry-client.js';
 import { WorkspaceConnections } from './workspace-connections.js';
 import { reportedHost } from './host-discovery.js';
 import { MCPPresenceStore, startMCPPresence } from './mcp-presence.js';
@@ -46,7 +49,22 @@ export interface MCPMemoryDependencies {
 
 const MEMORY_TOOLS = new Set(['global_recall', 'global_recall_scored', 'global_stats', 'global_storage_health',
   'global_timeline', 'workflow_analyze', 'workflow_skills', 'context_pack', 'feature_flags', 'activity_report', 'memory_inspect', 'memory_health']);
-const PROJECT_TOOLS = new Set(['project_brief', 'project_inspect', 'project_knowledge', 'project_skill_preview', 'project_skill_apply', 'project_feedback', 'usage_report', 'memory_evidence', 'project_policy']);
+const PROJECT_TOOLS = new Set(['project_brief', 'project_inspect', 'project_knowledge', 'project_skill_preview', 'project_skill_apply', 'project_feedback', 'usage_report', 'memory_evidence', 'project_policy', 'project_retry_check']);
+const BRIEF_HELD = 'Brief withheld to preserve context. Start a fresh session and request a new project brief.';
+const briefText = (pack: ContextPack) => pack.markdown || pack.warnings[0] || 'No matching project memory fits this briefing.';
+
+function guardedBriefBudget(params: Record<string, unknown>): number | undefined {
+  if (!Object.hasOwn(params, 'remainingTokens') && !Object.hasOwn(params, 'reserveTokens')) return;
+  const { remainingTokens, reserveTokens, tokenBudget = 900 } = params;
+  if (typeof remainingTokens !== 'number' || !Number.isSafeInteger(remainingTokens) || remainingTokens < 1 || remainingTokens > 2_000_000 ||
+      typeof reserveTokens !== 'number' || !Number.isSafeInteger(reserveTokens) || reserveTokens < 0 || reserveTokens > 2_000_000) {
+    throw new TypeError('Supply both remainingTokens (1 to 2000000) and reserveTokens (0 to 2000000) as integers.');
+  }
+  if (typeof tokenBudget !== 'number' || !Number.isSafeInteger(tokenBudget) || tokenBudget < 0 || tokenBudget > 12_000) {
+    throw new TypeError('Token budget must be an integer from 0 to 12000.');
+  }
+  return Math.min(tokenBudget, Math.max(0, remainingTokens - reserveTokens));
+}
 const PROJECT_SKILL_PROPERTIES = {
   requirement: { type: 'string', minLength: 1, maxLength: 8000 },
   target: { type: 'string', enum: ['codex', 'claude-code', 'opencode', 'deepseek-harness', 'portable'] },
@@ -68,6 +86,7 @@ export class MCPServer {
   private readonly telemetrySession = 'mcp-' + randomUUID();
   private telemetryAgent = 'mcp-client';
   private reportedSessionTool = 'mcp-client';
+  private retryLabels: string[] = [];
   private telemetryInitialized = false;
   private telemetryWarning = false;
   private stopStdioPresence?: () => void;
@@ -124,6 +143,7 @@ export class MCPServer {
       project_skill_apply: params => this.handleProjectKit('apply', params),
       project_feedback: params => this.handleProjectKit('feedback', params),
       project_policy: params => this.handleProjectPolicy(params),
+      project_retry_check: params => this.handleProjectRetryCheck(params),
       ...Object.fromEntries(HUB_MCP_DEFINITIONS.map(tool => [tool.name, (params: Record<string, unknown>) => this.handleProjectHub(tool.name as HubMcpTool, params)])),
       ...Object.fromEntries(SESSION_MCP_DEFINITIONS.map(tool => [tool.name, (params: Record<string, unknown>) => this.handleProjectSession(tool.name as SessionMcpTool, params)])),
       feature_flags: this.handleFeatureFlags.bind(this),
@@ -416,7 +436,7 @@ export class MCPServer {
     const brain = this.dependencies.brain ?? getGlobalBrain();
     await Promise.all([sabb.init(), causal.init(), collisions.init(), dream.init(), rep.init(), tokens.init(), formal.init(), airgap.init(), brain.init()]);
     return {
-      version: '7.26.0',
+      version: '7.29.0-rc.2',
       modules: {
         sabb: sabb.getStats(),
         causal: causal.stats(),
@@ -522,6 +542,25 @@ export class MCPServer {
       ...(policy.recall ? { briefLimits: limitsFor(policy.recall, policy.context, this.reportedSessionTool) } : {}), roles: policy.roles, note: 'Participation follows the project configuration label or the client label declared at initialization.' };
   }
 
+  // Read current controls on discovery and again on every lookup. A warm
+  // connection may have lost permission since it received the tool list.
+  private retryAccess() {
+    const { projectDir, projectId, brain, settings } = this.dependencies;
+    if (!this.hubAvailable() || !this.telemetryInitialized || !projectDir || !brain || !settings) return;
+    try {
+      const local = requireProjectStore(projectDir, brain);
+      if (projectId !== undefined && projectId !== local.projectId) return;
+      return retryAccess(local, this.retryLabels, settings);
+    } catch {
+      // Unreadable sharing controls must never expose stored attempts.
+      return;
+    }
+  }
+
+  private async handleProjectRetryCheck(params: Record<string, unknown>) {
+    return retryLookup(this.retryAccess(), params);
+  }
+
   private async handleGlobalStats(_params: Record<string, unknown>): Promise<unknown> {
     const { getGlobalBrain } = await import('./global-brain.js');
     const { getAllCacheStats } = await import('./l0-cache.js');
@@ -560,15 +599,22 @@ export class MCPServer {
     return params.name === undefined ? listBundledSkills() : getBundledSkill(params.name as string);
   }
 
-  private async handleProjectBrief(params: Record<string, unknown>): Promise<ContextPack> {
-    if (Object.keys(params).some(key => !['query', 'tokenBudget'].includes(key))) {
-      throw new TypeError('Provide a query and optional tokenBudget. The project is selected at connection time.');
+  private async handleProjectBrief(params: Record<string, unknown>): Promise<ContextPack | string> {
+    if (Object.keys(params).some(key => !['query', 'tokenBudget', 'remainingTokens', 'reserveTokens'].includes(key))) {
+      throw new TypeError('Provide a query, optional tokenBudget and optional remainingTokens/reserveTokens pair. The project is selected at connection time.');
     }
     if (typeof params.query !== 'string' || !params.query.trim()) throw new TypeError('Provide the task or question.');
-    return this.handleContextPack({
-      query: params.query, tokenBudget: params.tokenBudget ?? 900, maxEntries: 6,
+    if (params.query.length > 4096) throw new TypeError('Query must be text of at most 4096 characters.');
+    const budget = guardedBriefBudget(params);
+    // Below the minimum, send only a fixed control notice. Never assemble a partial handoff.
+    if (budget !== undefined && budget < 200) return BRIEF_HELD;
+    const pack = await this.handleContextPack({
+      query: params.query, tokenBudget: budget ?? params.tokenBudget ?? 900, maxEntries: 6,
       projectId: await this.telemetryProject(), profile: 'adaptive',
     });
+    // Check the exact outgoing text, including fallback warnings, against both client and policy limits.
+    if (budget !== undefined && estimateAdaptiveTokens(briefText(pack)) > Math.min(budget, pack.budget.tokenBudget)) return BRIEF_HELD;
+    return pack;
   }
 
   private async handleContextPack(params: Record<string, unknown>) {
@@ -758,7 +804,7 @@ export class MCPServer {
         // Lightweight health endpoint for tool connectivity checks
         this.sendJSON(res, 200, {
           status: 'ok',
-          version: '7.26.0',
+          version: '7.29.0-rc.2',
           uptime: process.uptime(),
           tools: Object.keys(this.toolHandlers).length,
         });
@@ -824,7 +870,11 @@ export class MCPServer {
       switch (method) {
         case 'initialize': {
           if (this.options.toolProfile === 'memory') {
-            const reported = String((params?.clientInfo as { name?: string } | undefined)?.name ?? '').trim();
+            const clientName = (params?.clientInfo as { name?: unknown } | undefined)?.name;
+            const reported = typeof clientName === 'string' ? clientName.trim() : '';
+            // A configured host adds restrictions. It cannot turn an invalid
+            // or anonymous handshake into a named retry reader.
+            this.retryLabels = typeof clientName === 'string' ? retryReaderLabels(clientName, this.dependencies.clientId) : [];
             this.telemetryAgent = this.dependencies.clientId ?? reportedHost(reported) ?? 'mcp-client';
             this.reportedSessionTool = this.telemetryAgent === 'mcp-client' && /^[A-Za-z0-9][A-Za-z0-9_. -]{0,63}$/u.test(reported)
               ? reported : this.telemetryAgent;
@@ -896,6 +946,7 @@ export class MCPServer {
           const projectHubTool = hubTool || sessionTool;
           if (!Object.hasOwn(this.toolHandlers, toolName) || !handler ||
               (PROJECT_TOOLS.has(toolName) && !this.dependencies.localProject) ||
+              (toolName === 'project_retry_check' && !this.hubAvailable()) ||
               (projectHubTool && !this.hubAvailable()) ||
               (this.options.toolProfile === 'memory' && !projectHubTool && !MEMORY_TOOLS.has(toolName) && !PROJECT_TOOLS.has(toolName))) {
             return this.makeError(request.id, -32601, `Unknown tool: ${toolName}`);
@@ -929,14 +980,14 @@ export class MCPServer {
             try {
               result = await handler(toolArgs);
               if (measured) durationMs = elapsed();
-              if (toolName === 'context_pack' || toolName === 'project_brief') {
-                // Both registered handlers return the policy-filtered ContextPack before wire formatting.
+              if (toolName === 'context_pack' || (toolName === 'project_brief' && typeof result !== 'string')) {
+                // A withheld brief has no delivered memory IDs to record.
                 const pack = result as ContextPack;
                 if (measurePayload) {
                   const ids = pack.entries.map(entry => entry.id);
                   if (validContextMemoryIds(ids)) contextMemoryIds = ids;
                 }
-                if (toolName === 'project_brief') result = pack.markdown || pack.warnings[0] || 'No matching project memory fits this briefing.';
+                if (toolName === 'project_brief') result = briefText(pack);
               }
               text = toolName === 'project_brief' ? result as string : JSON.stringify(result, null, 2);
             } catch (error) {
@@ -1127,7 +1178,7 @@ export class MCPServer {
       },
       serverInfo: {
         name: 'agent-shadow-brain',
-        version: '7.26.0',
+        version: '7.29.0-rc.2',
         description: 'Cross-agent memory and safety layer for AI coding agents',
       },
       instructions: [
@@ -1460,7 +1511,7 @@ export class MCPServer {
   private async handleStatus(params: Record<string, unknown>): Promise<unknown> {
     const status = this.orchestrator.getStatus?.() || {};
     return {
-      version: '7.26.0',
+      version: '7.29.0-rc.2',
       ...status,
     };
   }
@@ -1489,7 +1540,7 @@ export class MCPServer {
       const instance = (this.orchestrator as Record<string, unknown>)[mod.key];
       modules.push({
         name: mod.name,
-        version: '7.26.0',
+        version: '7.29.0-rc.2',
         status: instance ? 'active' : 'idle',
       });
     }
@@ -1520,13 +1571,17 @@ export class MCPServer {
 
   private getToolDefinitions(): MCPTool[] {
     const definitions: MCPTool[] = [
-      { name: 'project_brief', description: 'Get a short, current briefing from shared project memory for this task. Returns cited Markdown selected under workspace limits. Use context_pack for full diagnostics.',
-        inputSchema: { type: 'object', required: ['query'], additionalProperties: false, properties: {
+      { name: 'project_brief', description: 'Get cited Markdown under workspace limits. If the host reports remaining context, send remainingTokens and reserveTokens together. Below 200 usable tokens only a notice is returned. Use context_pack for full diagnostics.',
+        inputSchema: { type: 'object', required: ['query'], additionalProperties: false,
+          dependentRequired: { remainingTokens: ['reserveTokens'], reserveTokens: ['remainingTokens'] }, properties: {
           query: { type: 'string', minLength: 1, maxLength: 4096 }, tokenBudget: { type: 'integer', minimum: 0, maximum: 12000 },
+          remainingTokens: { type: 'integer', minimum: 1, maximum: 2000000, description: 'Host-reported free context before this call. Omit both fields if unknown.' },
+          reserveTokens: { type: 'integer', minimum: 0, maximum: 2000000, description: 'Tokens to leave for response, tools and transport overhead.' },
         } }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
       { name: 'project_policy', description: 'Inspect project participation and context limits for this reporting client. Read-only coordination metadata.',
         inputSchema: { type: 'object', additionalProperties: false, properties: {} },
         annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+      retryTool,
       { name: 'project_inspect', description: 'Inspect the pinned local project using bounded manifest and directory evidence. Returns observed stack, checks and limits. No script execution or private configuration reads.',
         inputSchema: { type: 'object', additionalProperties: false, properties: {} } },
       { name: 'project_feedback', description: 'List project-local feedback or record a reported memory outcome after observing actual work. Use kind=record with the latest revision. Agent reports are labelled and carry limited task-relevant ranking influence. Never infer success from retrieval, tool completion, or confidence alone. This does not verify truth or train model weights.',
@@ -1909,7 +1964,8 @@ export class MCPServer {
         },
       },
     ];
-    const available = definitions.filter(tool => !PROJECT_TOOLS.has(tool.name) || this.dependencies.localProject);
+    const available = definitions.filter(tool => tool.name === 'project_retry_check'
+      ? !!this.retryAccess() : !PROJECT_TOOLS.has(tool.name) || this.dependencies.localProject);
     return this.options.toolProfile === 'memory'
       ? [...available.filter(tool => MEMORY_TOOLS.has(tool.name) || PROJECT_TOOLS.has(tool.name)).map(tool => ({ ...tool, annotations: {
           readOnlyHint: !['activity_report', 'usage_report', 'project_knowledge', 'project_skill_apply', 'project_feedback'].includes(tool.name), destructiveHint: false, openWorldHint: false } })),

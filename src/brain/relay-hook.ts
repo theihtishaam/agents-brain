@@ -8,7 +8,7 @@ import { ProjectSessions } from './project-sessions.js';
 import { WorkspaceConnections } from './workspace-connections.js';
 import { limitsFor } from './recall-controls.js';
 import { relayQueryTerms } from './session-relay.js';
-import { formatRelay } from './context-assembly.js';
+import { renderHook } from './relay-render.js';
 
 // Prompt text stays in this process. Never consult transcript_path or infer a different workspace.
 export async function relayHook(directory: string, host: string, input: AsyncIterable<Uint8Array>) {
@@ -37,8 +37,7 @@ export async function relayHook(directory: string, host: string, input: AsyncIte
     try {
       const result = new ProjectSessions(store.root, brain, undefined, policy).relay(keywords);
       if (result.ambiguous || !result.items.length) return;
-      const limit = Math.min(450, limits.maxTokens);
-      const additionalContext = formatRelay(result.items[0], limit * 4, limit);
+      const additionalContext = renderHook(result.items[0], limits.maxTokens, policy.relay.protect === true).markdown;
       if (additionalContext) return { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext } };
     } finally { await brain.shutdown(); }
   } catch {

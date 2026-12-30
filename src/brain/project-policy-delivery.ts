@@ -52,7 +52,7 @@ export function enforceProjectContext(root: string, brain: GlobalBrain, policy: 
     ? { findRelay: (terms: string[]) => new ProjectSessions(root, brain, undefined, policy)
       .relay(terms, excludeActor) }
     : { findContinuation: (terms: string[]) => new ProjectSessions(root, brain, undefined, policy).relatedHandoff(terms) };
-  return { ...options, ...continuation,
+  return { ...options, ...continuation, protectRelay: policy.relay?.protect === true,
     ...(policy.recall?.tests ? { linkTests: true } : {}),
     ...(policy.recall?.diversify ? { diversify: true } : {}),
     tokenBudget: Math.min(options.tokenBudget ?? 2000, limits.maxTokens),

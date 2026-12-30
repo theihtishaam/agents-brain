@@ -1,5 +1,30 @@
 # Changelog
 
+## 7.29.0-rc.2
+
+- Added `project retry --serve` for clients that need loopback HTTP. It exposes only the read-only retry lookup, requires a temporary bearer token and keeps each client's identity in its own expiring session.
+- The retry CLI accepts quoted display names and scoped client labels, keeps existing lowercase agent IDs, and still requires a short task ID.
+- Project-local MCP clients can request retry history by name, including clients outside the discovery list. Matching host aliases, author visibility and receiver limits apply to the lookup. A configured client ID cannot enable an anonymous retry request.
+- Added a [portable retry test and setup guide](docs/launch/RELEASE_NOTES_v7.29.0-rc.2.md) covering real CLI runs, a held repeat and simulated client handshakes over stdio. No vendor client or model is required.
+
+## 7.29.0-rc.1
+
+- Added a local retry history that identifies repeated failed versions and the closest recorded pass with the same test files and command. Mixed outcomes and intentional reruns remain visible.
+- Added the read-only `project_retry_check` tool for eligible project MCP clients. Relay age, receiver budgets, tool controls and workspace exclusions apply.
+- Added private and redacted offline HTML reports, a synthetic checkout example and command-line tests. [Retry history guide](docs/launch/RELEASE_NOTES_v7.29.0-rc.1.md)
+
+## 7.28.0
+
+- Added a local dashboard and CLI to find the first eligible destination for a complete checkpoint after a quota stop, interruption or full context window. [Try the rescue demo](docs/launch/RELEASE_NOTES_v7.28.0.md)
+- Added optional remaining-token and reply-reserve parameters to MCP project briefs, with a final rendered-size check.
+- Added opt-in recovery for bound Codex and Claude Code sessions after compaction, plus private interruption markers and explicit pickup in another eligible chat.
+
+## 7.27.0
+
+- Added Handoff Check in Session relay and the CLI. Compare the saved checkpoint with fresh project briefs and optional Codex and Claude Code hooks, including missing items, clipped rules and estimated budget requirements.
+- Added optional project protection to keep checkpoints intact and hold automatic handoffs when a step repeats completed work, a newer note needs review, evidence or a next step is missing, or the full checkpoint cannot fit.
+- Added an isolated sample checkout, a strict CLI exit code, a count-only summary and revalidation before copying a live result. [Try Handoff Check](docs/launch/RELEASE_NOTES_v7.27.0.md)
+
 ## 7.26.0
 
 - Added Brain controls with three recall presets, source and age filters, a conflict comparison, distinct evidence ranking, per-agent brief limits and a read-only preview.

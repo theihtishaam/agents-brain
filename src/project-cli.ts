@@ -1,12 +1,18 @@
+import { registerRescue } from './brain/rescue-cli.js';
+import { registerRetry } from './brain/retry-cli.js';
 import { Command } from 'commander';
 import { inspectProject, planProjectSkill, applyProjectSkill } from './brain/project-kit.js';
 import { GlobalBrain } from './brain/global-brain.js';
 import { projectStorage, addProjectKnowledge } from './brain/project-memory.js';
 import { buildClientConfig } from './brain/client-config.js';
 import { ProjectFeedbackStore, type ProjectFeedbackCommand } from './brain/project-feedback.js';
+import { registerHandoffCheck } from './brain/handoff-check-cli.js';
 
 export function registerProjectCommands(program: Command): void {
   const project = program.command('project').description('Workspace-local knowledge, observed project context, and tailored skills');
+  registerHandoffCheck(project);
+  registerRescue(project);
+  registerRetry(project);
   project.command('relay-hook').argument('[directory]', 'Trusted project root', process.cwd())
     .requiredOption('--target <client>', 'codex or claude-code')
     .description('Read a UserPromptSubmit event from stdin and return matching shared progress without storing the prompt')

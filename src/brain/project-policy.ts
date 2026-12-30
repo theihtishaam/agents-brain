@@ -24,6 +24,7 @@ const key = z.string().regex(/^(?:session|source|native):[0-9a-f-]{36,64}$/u);
 const relay = z.strictObject({
   days: z.union([z.literal(1), z.literal(7), z.literal(30)]),
   includeNotes: z.boolean(),
+  protect: z.boolean().optional(),
 });
 const policy = z.strictObject({
   relay: relay.optional(),

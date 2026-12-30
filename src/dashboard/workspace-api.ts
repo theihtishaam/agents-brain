@@ -1,3 +1,6 @@
+import { demoRescue, rescue } from '../brain/rescue.js';
+import { sampleHandoffs } from '../brain/handoff-example.js';
+import { checkHandoffs } from '../brain/handoff-check.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { getGlobalBrain, type GlobalBrain } from '../brain/global-brain.js';
@@ -304,6 +307,26 @@ export async function handleWorkspaceRequest(req: IncomingMessage, res: ServerRe
       if (!local) return send({ error: 'Open a project-local workspace to use project controls.' }, 409);
       return send(await projectPolicyRequest(req, local.root, local.projectId, dependencies.brain!, () => body(req)));
     }
+    if (route === 'handoff-rescue' || route === 'handoff-check' || route === 'handoff-example') {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+      if (method !== 'POST') return send({ error: 'Use POST to check handoffs.' }, 405);
+      if (!local || expectedProject !== local.projectId) return send({ error: 'Reload the current project.' }, 409);
+      if ((req.headers.origin && req.headers.origin !== 'http://' + req.headers.host) ||
+          ['cross-site', 'same-site'].includes(String(req.headers['sec-fetch-site']))) {
+        return send({ error: 'Use the local project dashboard.' }, 403);
+      }
+      const input = await body(req);
+      if (route === 'handoff-rescue') {
+        if (Object.keys(input).length === 1 && 'demo' in input && input.demo === true) return send(await demoRescue());
+        return send(rescue(local.root, dependencies.brain!, input, dependencies.settings));
+      }
+      if (route === 'handoff-example') {
+        if (Object.keys(input).length) return send({ error: 'The sample uses fixed synthetic data.' }, 400);
+        return send(await sampleHandoffs());
+      }
+      return send(await checkHandoffs(local.root, dependencies.brain!, input, dependencies.settings, dependencies.annotations));
+    }
     if (route === 'sessions/relay') {
       res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
       if (method !== 'GET') return send({ error: 'Use GET for the session relay.' }, 405);
@@ -593,7 +616,7 @@ export async function handleWorkspaceRequest(req: IncomingMessage, res: ServerRe
         if (sources(entry).length) quality.sourceBacked++;
         if (annotations.reviews[entry.id]?.projectId === entry.projectId) quality.reviewed++;
       }
-      return send({ version: '7.26.0', demo: dependencies.demo === true,
+      return send({ version: '7.29.0-rc.2', demo: dependencies.demo === true,
         projectKit: local ? { available: true, projectId: local.projectId, projectName: local.projectName, root: local.root, storagePath: local.storagePath } : { available: false },
         totals: { projects: projects.length, memories: local ? inventory.length : brain.getStats().totalEntries, agents: facets.agents.length },
         projects, ...localActivity(), storageHealth: brain.getStorageHealth(),
