@@ -1,8 +1,8 @@
 # Correct and recover project memory
 
-Use a **rule** for a current constraint the agent must receive. Use a **note** for an observation that can be left out of a short brief. Every save supplies the complete set of active rules and watched files. Earlier rules do not carry forward automatically.
+Use a [**pin**](checkpoint-pins.md) for a named decision that must survive later saves and restores. Use a **rule** for a constraint specific to one checkpoint. Use a **note** for an observation that can be left out of a short brief. Each save supplies its own rules and watched files. Pins keep their original evidence until you explicitly replace them.
 
-## Replace an obsolete fact
+## Correct a free-text note
 
 Run this exercise in a disposable project containing an ordinary `README.md` file. Use a new task and session. The example assumes the `asb` CLI is on your path. From a built source checkout, you can substitute `node /absolute/path/to/dist/cli.js` for `asb`.
 
@@ -27,7 +27,7 @@ For real work, use your own revision from `--history` for each write. If a concu
 
 ## Undo an exclusion
 
-After the exercise, `--include 1 --expect 3` makes checkpoint 1 searchable again while leaving 2 selected. Only do this if the earlier note is useful. To select 1, use `--restore 1 --expect 4` with the same task and session. Restoring selects that version's action, rules and watched files. Project code stays untouched. Ignoring the selected version clears the selection until you save or explicitly restore a version.
+After the exercise, `--include 1 --expect 3` makes checkpoint 1 searchable again while leaving 2 selected. Only do this if the earlier note is useful. To select 1, use `--restore 1 --expect 4` with the same task and session. Restoring selects that version's action, rules and watched files while retaining the current pins. Project code stays untouched. Ignoring the selected version clears the selection until you save or explicitly restore a version.
 
 ## Handle limited context and stale files
 
@@ -40,16 +40,16 @@ With checkpoint 2 selected and an unchanged README, expect `held`. Increase the 
 | Recall status | Operator action |
 | --- | --- |
 | `ready` | Read the active rules. Check historical evidence with `--inspect CITATION` before acting on an older claim. |
-| `stale` | Inspect the changed paths. Verify the new behavior, then save a fresh handoff with current rules and evidence. |
-| `held` | Increase the token or character allowance. Keep critical constraints together. |
+| `stale` | Inspect changed paths and `--pins`. Verify the new behavior and refresh each affected decision with `--replace-pin`. |
+| `held` | Check the JSON `reason`. For a budget hold, use `required.tokens` and `required.chars`. For an ignored source, inspect `--pins` before replacing, dropping or re-enabling it. |
 | `empty` | Check project, task, session, selected version and reader permissions. |
 
-The CLI exits 3 for the last three statuses. Treat any nonzero exit as a stop for automatic handoff. Only files watched by the selected checkpoint receive an automatic freshness check. Use `asb project checkpoint --demo --json` to exercise file drift and recovery without touching your project.
+The CLI exits 3 for the last three statuses. Treat any nonzero exit as a stop for automatic handoff. Freshness checks cover the selected checkpoint and each current pin's source. Check other historical notes manually. Use `asb project checkpoint --demo --json` to exercise file drift and recovery without touching your project.
 
 ## Retention and recovery
 
 - Saved checkpoints remain on disk until the store is removed. History pages show 20 entries. Follow the returned `before` value with `--history --before ID`. Search considers up to 128 matching earlier checkpoints. Older entries remain available by citation.
-- Keep `.shadow-brain/checkpoints/` out of Git and restrict access to it. SQLite stores typed notes, rules, agent labels, file paths and fingerprints in plaintext. Ignored entries remain inspectable. Exclusion does not erase a secret or retract a previous export.
+- Keep `.shadow-brain/checkpoints/` out of Git and restrict access to it. SQLite stores typed notes, pins, rules, agent labels, file paths and fingerprints in plaintext. Ignored entries remain inspectable. Exclusion does not erase a secret or retract a previous export.
 - For a local backup, stop all writers and readers, then copy the **entire checkpoint directory** to protected storage. Keep a separate copy of the project revision. Store backups outside the checkout. Avoid copying a live SQLite file on its own.
 - For recovery, stop clients, preserve the current directory separately and restore the complete trusted backup to the same canonical project path. A different project path fails the identity check. Verify the selected citation and watched files with `--history --json` and `--inspect CITATION`. Run the project's tests before resuming work.
 

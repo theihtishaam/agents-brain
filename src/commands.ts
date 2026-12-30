@@ -18,7 +18,7 @@ import { registerIntegrationCommands } from './integration-cli.js';
 import { registerActivityCommands } from './activity-cli.js';
 import { registerProjectCommands } from './project-cli.js';
 
-const VERSION = '7.30.0-rc.1';
+const VERSION = '7.31.0-rc.1';
 
 // Defer config reads until a command actually needs provider settings.
 let savedConfig: Conf | undefined;

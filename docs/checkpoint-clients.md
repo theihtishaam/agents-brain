@@ -10,14 +10,14 @@ Shadow Brain keeps the checkpoint database in your project. You can use it witho
 
 ## Try a private handoff
 
-Use the CLI from 7.30.0-rc.1. If running a source build, substitute `node /absolute/path/to/agents-brain/dist/cli.js` for `asb`. On Windows, quote absolute paths containing spaces. Run the example in a disposable project with an existing ordinary file named `cart.txt`.
+Use the CLI from 7.31.0-rc.1. If running a source build, substitute `node /absolute/path/to/agents-brain/dist/cli.js` for `asb`. On Windows, quote absolute paths containing spaces. Run the example in a disposable project with an existing ordinary file named `cart.txt`.
 
 ~~~sh
 asb project checkpoint --task checkout --session release --save --agent Codex --watch cart.txt --next "Verify the refund" --note "One coupon per invoice" --rule "Do not publish"
 asb project checkpoint --task checkout --session release --query coupon --tokens 96 --chars 400 --brief
 ~~~
 
-Inspect the brief before sharing it. The token count is an estimate. A small budget can produce a hold if a complete action and all active rules cannot fit. If the watched file changes, review that change and save a fresh handoff. See [checkpoint history and recovery](launch/RELEASE_NOTES_v7.30.0-rc.1.md).
+Inspect the brief before sharing it. The token count is an estimate. A small budget can produce a hold if a complete action, all active rules and all pinned decisions cannot fit. [Pinned decisions](checkpoint-pins.md) carry their own source permissions and file checks. A later shared save cannot expose a private pin. Every required source must be readable under the current policy, and each distinct source uses one entry. If the watched file changes, review that change and save a fresh handoff. See [checkpoint history and recovery](launch/RELEASE_NOTES_v7.30.0-rc.1.md).
 
 ## Generate one launcher
 

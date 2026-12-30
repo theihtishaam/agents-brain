@@ -1,6 +1,6 @@
 {
   "name": "@theihtisham/agent-shadow-brain",
-  "version": "7.30.0-rc.1",
+  "version": "7.31.0-rc.1",
   "description": "Local project memory for coding agents. Share cited context, recover interrupted work, and resume a saved session across Codex, Claude Code, OpenCode, and other MCP clients.",
   "main": "dist/index.js",
   "exports": {
@@ -17,7 +17,7 @@
     "test": "vitest run",
     "lint": "tsc --noEmit",
     "verify": "npm run build && npm test && npm run test:relay && npm run test:handoff && npm run test:rescue && npm run test:retry && npm run test:checkpoint",
-    "test:checkpoint": "node --test tools/verify-checkpoint.mjs tools/verify-checkpoint-mcp.mjs tools/verify-checkpoint-quality.mjs tools/verify-checkpoint-privacy.mjs",
+    "test:checkpoint": "node --test tools/verify-checkpoint.mjs tools/verify-checkpoint-mcp.mjs tools/verify-checkpoint-quality.mjs tools/verify-checkpoint-privacy.mjs tools/verify-pins.mjs",
     "demo:checkpoint": "node dist/cli.js project checkpoint --demo",
     "test:retry": "node --test --test-concurrency=2 tools/verify-retry.mjs tools/verify-retry-mcp.mjs tools/verify-retry-http.mjs tools/verify-retry-cli.mjs tools/verify-retry-report.mjs tools/verify-portable-retry.mjs",
     "demo:retry": "node dist/cli.js project retry --demo",
@@ -118,6 +118,8 @@
     "tools/verify-rescue-hook.mjs",
     "tools/verify-checkpoint-quality.mjs",
     "tools/verify-checkpoint-privacy.mjs",
+    "tools/verify-pins.mjs",
+    "docs/checkpoint-pins.md",
     "docs/checkpoint-operations.md",
     "docs/checkpoint-clients.md",
     "docs/checkpoint-evaluation.md",
@@ -129,6 +131,7 @@
     "tools/verify-retry-cli.mjs",
     "tools/verify-retry-report.mjs",
     "tools/verify-portable-retry.mjs",
+    "docs/launch/RELEASE_NOTES_v7.31.0-rc.1.md",
     "docs/launch/RELEASE_NOTES_v7.30.0-rc.1.md",
     "docs/launch/RELEASE_NOTES_v7.29.0-rc.2.md",
     "docs/launch/RELEASE_NOTES_v7.29.0-rc.1.md",

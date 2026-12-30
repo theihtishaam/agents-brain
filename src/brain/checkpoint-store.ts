@@ -19,7 +19,8 @@ const checkpoint = z.strictObject({
 export type Checkpoint = z.infer<typeof checkpoint>;
 export type Scope = { task: string; session: string };
 export type Saved = Checkpoint & { id: number; citation: string; ignored: boolean };
-export type Change = { action: 'save'; agent: string; next: string; rules: string[]; notes: string[]; watch: string[]; share: boolean } |
+type PinEdits = { pins?: string[]; replacePins?: string[]; dropPins?: string[] };
+export type Change = ({ action: 'save'; agent: string; next: string; rules: string[]; notes: string[]; watch: string[]; share: boolean } & PinEdits) |
   { action: 'restore' | 'ignore' | 'include'; id: number };
 export type Reader = (agent: string, timestamp: string) => boolean;
 type Row = Record<string, unknown>;
@@ -126,6 +127,82 @@ function get(db: DatabaseSync, key: string, id: number) {
   return row ? decode(row) : undefined;
 }
 
+// A pin belongs to the stream, not to the selected version. Its value never enters
+// a historical card or the text index. Its evidence and permissions stay with its source.
+const pinValue = z.string().max(160).regex(/^[^\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]+$/u).trim().min(1);
+const ledger = z.array(z.strictObject({
+  key: slug, value: pinValue, id: z.number().int().positive(), citation: z.string().regex(/^[a-f0-9]{16}$/u),
+})).max(8);
+type Pin = z.infer<typeof ledger>[number];
+
+function readPins(db: DatabaseSync, stream: string): Pin[] {
+  // Legacy databases remain readable without taking a write lock or migrating on recall.
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='checkpoint_pins'").get()) return [];
+  const row = db.prepare('SELECT body FROM checkpoint_pins WHERE stream=?').get(stream);
+  if (!row) return [];
+  try {
+    const pins = ledger.parse(JSON.parse(String(row.body)));
+    if (new Set(pins.map(p => p.key)).size === pins.length) return pins;
+  } catch { /* Never echo stored values if the ledger is malformed. */ }
+  throw new Error('Invalid checkpoint pin ledger.');
+}
+
+function updatePins(db: DatabaseSync, stream: string, id: number, citation: string, edits: PinEdits) {
+  const current = new Map(readPins(db, stream).map(pin => [pin.key, pin]));
+  const touched = new Set<string>();
+  for (const kind of ['pins', 'replacePins', 'dropPins'] as const) {
+    const entries = edits[kind] ?? [];
+    if (!Array.isArray(entries) || entries.length > 8) throw new Error('Use at most eight pins per task and session.');
+    for (const entry of entries) {
+      const split = typeof entry === 'string' ? entry.indexOf('=') : -1;
+      const key = kind === 'dropPins' ? entry : split > 0 ? entry.slice(0, split) : '';
+      if (!slug.safeParse(key).success) throw new Error('Use a lowercase pin key of 1 to 64 letters, digits, hyphens or underscores.');
+      if (touched.has(key)) throw new Error('Change each pin key only once per save.');
+      touched.add(key);
+      if (kind === 'pins' && current.has(key)) throw new Error('Pin exists. Use --replace-pin to revise it or omit it to inherit.');
+      if (kind !== 'pins' && !current.has(key)) throw new Error('Unknown pin in this task and session. Inspect --pins.');
+      if (kind === 'dropPins') {
+        current.delete(key);
+      } else {
+        const value = pinValue.safeParse(entry.slice(split + 1));
+        if (!value.success) throw new Error('Use key=value with a single line of 1 to 160 characters.');
+        current.set(key, { key, value: value.data, id, citation });
+      }
+    }
+  }
+  if (!touched.size) return;
+  if (current.size > 8) throw new Error('Use at most eight pins per task and session.');
+  db.exec('CREATE TABLE IF NOT EXISTS checkpoint_pins (stream TEXT PRIMARY KEY, body TEXT NOT NULL)');
+  db.prepare('INSERT INTO checkpoint_pins(stream, body) VALUES (?, ?) ON CONFLICT(stream) DO UPDATE SET body=excluded.body')
+    .run(stream, JSON.stringify([...current.values()]));
+}
+
+function pinSources(db: DatabaseSync, key: string, selected?: Saved) {
+  const sources = new Map<number, Saved>();
+  if (selected) sources.set(selected.id, selected);
+  const pins = readPins(db, key).map(pin => {
+    const source = sources.get(pin.id) ?? get(db, key, pin.id);
+    if (!source || source.citation !== pin.citation) throw new Error('Invalid checkpoint pin source.');
+    sources.set(source.id, source);
+    return { ...pin, source };
+  });
+  return { pins, sources };
+}
+
+export function inspectPins(root: string, scope: Scope) {
+  const key = scopeKey(scope);
+  return open(root, false, (db, base) => {
+    const { pins, sources } = pinSources(db, key);
+    const changes = new Map([...sources].map(([id, card]) => [id, drift(base, card)]));
+    return { ...scope, ...stream(db, key), pins: pins.map(({ key, value, id, citation, source }) => {
+      const changed = changes.get(id)!;
+      const status = source.ignored ? 'ignored' : changed.length ? 'stale' : 'current';
+      return { key, ...(!source.ignored && { value }), id, citation, agent: source.agent, at: source.at,
+        shared: source.shared, status, files: source.files.map(f => f.path), changed };
+    }) };
+  }) ?? { ...scope, revision: 0, latest: 0, selected: 0, pins: [] };
+}
+
 export function changeCheckpoint(root: string, scope: Scope, expected: number, change: Change) {
   const key = scopeKey(scope);
   if (!Number.isSafeInteger(expected) || expected < 0) throw new Error('Supply the current nonnegative revision via --expect.');
@@ -143,6 +220,7 @@ export function changeCheckpoint(root: string, scope: Scope, expected: number, c
       if (drift(base, body).length) throw new Error('Watched files changed. Save a fresh checkpoint.');
       state.selected = ++state.latest;
       const citation = randomUUID().replaceAll('-', '').slice(0, 16);
+      updatePins(db, key, state.latest, citation, change);
       const inserted = db.prepare('INSERT INTO cards(stream, id, citation, body) VALUES (?, ?, ?, ?)')
         .run(key, state.latest, citation, JSON.stringify(body));
       db.prepare('INSERT INTO terms(rowid, scope, notes) VALUES (?, ?, ?)').run(inserted.lastInsertRowid, sha(key), body.notes.join('\n'));
@@ -207,10 +285,15 @@ export function findCards(directory: string, scope: Scope, query: string, reader
     const state = stream(db, key);
     const active = get(db, key, state.selected);
     if (!active || !allowed(active)) return;
-    const changed = drift(root, active);
+    const { pins, sources } = pinSources(db, key, active);
+    // Check every source before reading files or exposing any part of the contract.
+    // An invisible source must be indistinguishable from no active handoff to MCP.
+    const blocked = [...sources.values()].some(card => !allowed(card));
+    if (blocked && reader) return;
+    const changed = blocked ? [] : [...new Set([...sources.values()].flatMap(card => drift(root, card)))];
     // Never let an old note substitute for a stale or private active checkpoint.
     const prior: Saved[] = [];
-    if (!changed.length && terms.length) {
+    if (!blocked && !changed.length && terms.length) {
       const search = 'scope:"' + sha(key) + '" AND notes:(' + terms.map(t => '"' + t + '"').join(' OR ') + ')';
       const sql = 'SELECT c.* FROM terms JOIN cards c ON c.rowid=terms.rowid WHERE terms MATCH ?' +
         ' AND c.stream=? AND c.ignored=0 AND c.id<? ORDER BY c.id DESC LIMIT 128';
@@ -219,6 +302,7 @@ export function findCards(directory: string, scope: Scope, query: string, reader
         if (allowed(row)) prior.push(row);
       }
     }
-    return { active, changed, prior, terms };
+    return { active, changed, prior, terms, blocked,
+      pins: blocked ? [] : pins.map(({ key, value, citation }) => ({ key, value, citation })) };
   });
 }

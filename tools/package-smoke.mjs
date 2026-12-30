@@ -58,7 +58,7 @@ for (const file of ['tools/verify-rescue.mjs', 'tools/verify-rescue-hook.mjs', '
   assert(pack.files.some(entry => entry.path === file && entry.size > 0), 'Missing release asset ' + file);
 }
 const bundledNames = ['shadow-workflow', 'shadow-implement', 'shadow-debug', 'shadow-review', 'shadow-research', 'shadow-release'];
-for (const file of ['tools/verify-checkpoint.mjs', 'tools/verify-checkpoint-mcp.mjs', 'tools/verify-retry.mjs', 'tools/verify-retry-mcp.mjs', 'tools/verify-retry-http.mjs', 'tools/verify-retry-cli.mjs', 'tools/verify-retry-report.mjs', 'tools/verify-portable-retry.mjs',
+for (const file of ['docs/checkpoint-pins.md', 'tools/verify-pins.mjs', 'tools/verify-checkpoint.mjs', 'tools/verify-checkpoint-mcp.mjs', 'tools/verify-retry.mjs', 'tools/verify-retry-mcp.mjs', 'tools/verify-retry-http.mjs', 'tools/verify-retry-cli.mjs', 'tools/verify-retry-report.mjs', 'tools/verify-portable-retry.mjs',
   'docs/assets/7.29.0-retry.png', 'docs/launch/retry-history.html', 'docs/launch/retry-share.html']) {
   assert(pack.files.some(entry => entry.path === file && entry.size > 0), 'Missing retry asset ' + file);
 }

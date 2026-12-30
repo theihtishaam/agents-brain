@@ -2,7 +2,7 @@ import { lstatSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Command } from 'commander';
-import { changeCheckpoint, history, inspectCitation, type Change } from './checkpoint-store.js';
+import { changeCheckpoint, history, inspectCitation, inspectPins, type Change } from './checkpoint-store.js';
 import { recallCheckpoint } from './checkpoint-recall.js';
 
 type Flags = {
@@ -10,6 +10,7 @@ type Flags = {
   restore?: string; ignore?: string; include?: string; expect?: string; json?: boolean; brief?: boolean;
   demo?: boolean; save?: boolean; agent?: string; watch?: string[]; next?: string; rule?: string[];
   note?: string[]; share?: boolean; query?: string; tokens?: string; chars?: string;
+  pins?: boolean; pin?: string[]; replacePin?: string[]; dropPin?: string[];
 };
 const integer = (v: string) => /^(0|[1-9]\d*)$/u.test(v) && Number.isSafeInteger(Number(v)) ? Number(v) : NaN;
 
@@ -22,7 +23,8 @@ function demo() {
     notes: ['One coupon per invoice.', 'A refund needs its own receipt.'], next: 'Inspect the total.' } as const;
   try {
     const save = (revision: number, agent: string, next: string, notes: string[]) =>
-      changeCheckpoint(root, task, revision, { ...card, agent, next, notes, rules: [...card.rules], watch: [...card.watch] });
+      changeCheckpoint(root, task, revision, { ...card, agent, next, notes, rules: [...card.rules], watch: [...card.watch],
+        pins: revision === 0 ? ['currency=cents'] : [] });
     const request = { query: 'coupon', tokens: 96 };
     const read = () => recallCheckpoint(root, task, request);
     writeFileSync(join(root, 'cart.txt'), '33');
@@ -36,7 +38,8 @@ function demo() {
     const ignored = read();
     changeCheckpoint(root, task, 3, { action: 'restore', id: 1 });
     const restored = read();
-    if (ready.status !== 'ready' || ready.citations.length !== 2 || stale.status !== 'stale' || ignored.status !== 'empty' ||
+    if (ready.status !== 'ready' || !ready.brief.includes('currency=cents') || !ready.brief.includes('One coupon per invoice.') ||
+        ready.citations.length !== 2 || stale.status !== 'stale' || ignored.status !== 'empty' ||
         restored.status !== 'ready' || !restored.brief.includes(card.next)) throw new Error('The checkpoint exercise did not reproduce.');
     return { ready, stale, ignored, restored };
   } finally {
@@ -54,7 +57,7 @@ function run(v: Flags, cmd: Command) {
   };
   const common = ['root', 'task', 'session', 'json'];
   // A repeated action target or revision is ambiguous. Lists are explicitly repeatable.
-  for (const name of keys.filter(k => !['rule', 'note', 'watch'].includes(k))) {
+  for (const name of keys.filter(k => !['rule', 'note', 'watch', 'pin', 'replacePin', 'dropPin'].includes(k))) {
     if (cmd.parent?.args.filter(arg => arg.split('=')[0] === '--' + name).length! > 1)
       throw new Error('Repeated checkpoint option --' + name);
   }
@@ -74,10 +77,11 @@ function run(v: Flags, cmd: Command) {
   if (v.save || action) {
     let change: Change;
     if (v.save) {
-      exclusive([...common, 'save', 'agent', 'next', 'rule', 'note', 'watch', 'share', 'expect']);
+      exclusive([...common, 'save', 'agent', 'next', 'rule', 'note', 'watch', 'share', 'expect', 'pin', 'replacePin', 'dropPin']);
       if (!v.agent || !v.next || !v.watch?.length) throw new Error('Save requires a named --agent, --next action and at least one --watch file.');
+      if ((v.replacePin || v.dropPin) && v.expect === undefined) throw new Error('Use the --expect revision from --pins to change a pin.');
       change = { action: 'save', agent: v.agent, next: v.next, watch: v.watch, notes: v.note ?? [],
-        rules: v.rule ?? [], share: v.share === true };
+        rules: v.rule ?? [], share: v.share === true, pins: v.pin, replacePins: v.replacePin, dropPins: v.dropPin };
     } else {
       exclusive([...common, action!, 'expect']);
       const id = integer(v[action!]!);
@@ -87,6 +91,17 @@ function run(v: Flags, cmd: Command) {
     const state = changeCheckpoint(root, scope, integer(v.expect ?? '0'), change);
     console.log(v.json ? JSON.stringify(state) :
       'Revision ' + state.revision + ' · Selected checkpoint ' + (state.selected || 'none') + ' · Project files untouched.');
+    return;
+  }
+  if (v.pins) {
+    exclusive([...common, 'pins']);
+    const report = inspectPins(root, scope);
+    console.log(v.json ? JSON.stringify(report, null, 2) :
+      ['Revision ' + report.revision + ' | Selected checkpoint ' + (report.selected || 'none'),
+        ...(report.pins.length ? report.pins.map(p => [
+          p.key + '=' + (p.value ?? '(withheld)'), p.status, '#' + p.id, '[' + p.citation + ']', p.agent, p.at,
+          p.shared ? 'shareable' : 'private', ...(p.changed.length ? ['changed ' + p.changed.join(', ')] : []),
+        ].join('   ')) : ['No pinned decisions.'])].join('\n'));
     return;
   }
   if (v.history) {
@@ -124,6 +139,10 @@ export function registerCheckpoint(project: Command) {
     .option('--watch <file>', 'Project-relative file to fingerprint, repeatable', collect)
     .option('--next <text>', 'Next action, one line')
     .option('--rule <text>', 'Active constraint, repeat for each constraint on each save', collect)
+    .option('--pin <key=value>', 'Add a decision inherited by future checkpoints in this task and session, repeatable', collect)
+    .option('--replace-pin <key=value>', 'Correct a decision or refresh its watched evidence with --save --expect', collect)
+    .option('--drop-pin <key>', 'Retire a decision with --save --expect, repeatable', collect)
+    .option('--pins', 'Inspect current decisions, source checkpoints, sharing and file drift locally')
     .option('--note <text>', 'Searchable historical observation, repeatable', collect)
     .option('--share', 'Make this checkpoint eligible for permitted local MCP readers with note sharing enabled')
     .option('--history', 'Show the current revision and up to 20 checkpoint citations')

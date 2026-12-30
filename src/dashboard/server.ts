@@ -662,7 +662,7 @@ export class DashboardServer {
         const tokenReport = await tokens.report();
         const runtime = this.getRuntimeContext();
         return send({
-          version: '7.30.0-rc.1',
+          version: '7.31.0-rc.1',
           localFirst: true,
           runtime,
           totalAgentsConnected: brain.getStats().totalAgents,
