@@ -67,7 +67,7 @@ export class BrainPortability {
     const filePath = path.join(this.exportDir, fileName);
 
     const data: BrainExportData = {
-      version: '7.29.0-rc.2',
+      version: '7.30.0-rc.1',
       exportedAt: new Date(),
       projectName,
       projectDir: this.projectDir,

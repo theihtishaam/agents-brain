@@ -1,10 +1,46 @@
 # Agent Shadow Brain
 
-Pick up a task in a different coding agent without writing the handoff from scratch. Shadow Brain keeps the project’s decisions, source notes and unfinished work in a local store that your agents can share.
+**Keep a project’s next action, rules and important decisions available across coding sessions.** Save a checkpoint, switch assistants and request a short handoff with citations. Shadow Brain checks watched files before it hands the task back.
 
 [![npm version](https://img.shields.io/npm/v/@theihtisham/agent-shadow-brain?logo=npm&label=npm)](https://www.npmjs.com/package/@theihtisham/agent-shadow-brain) [![Total npm downloads](https://img.shields.io/npm/dt/%40theihtisham%2Fagent-shadow-brain?label=Total%20Downloads&color=087f73)](https://www.npmjs.com/package/@theihtisham/agent-shadow-brain) [![Follow Ihtisham Ahmad on GitHub](https://img.shields.io/github/followers/theihtishaam?label=Follow%20%40theihtishaam&style=social)](https://github.com/theihtishaam) [![Star Agent Shadow Brain on GitHub](https://img.shields.io/github/stars/theihtishaam/agents-brain?style=social)](https://github.com/theihtishaam/agents-brain)
 
-**7.29.0-rc.2 is a prerelease.** [Try the retry demo](#has-another-agent-already-tried-this-fix) · [Set up a project](#set-up-a-project) · [Use the stable version](#open-brain-hub) · [Read the release notes](docs/launch/RELEASE_NOTES_v7.29.0-rc.2.md)
+**7.30.0-rc.1 on GitHub** · [Install and try it](docs/launch/RELEASE_NOTES_v7.30.0-rc.1.md) · [Clients and VS Code](docs/checkpoint-clients.md) · [Correct old notes](docs/checkpoint-operations.md) · [Memory evaluation](docs/checkpoint-evaluation.md)
+
+## Recall a task in a small context window
+
+Use an official Node.js 22.13+ installation in the 22.x line, 24.x or 26+ with built-in SQLite and FTS5. From a fresh clone of this source revision, run the following.
+
+~~~sh
+npm ci --ignore-scripts
+npm run build
+node dist/cli.js project checkpoint --demo
+~~~
+
+The demo uses a disposable project. It shows a short cited handoff, pauses after a watched file changes, then ignores a checkpoint and restores a previous version. It does not call a model.
+
+To use this source build from another checkout, run `node /absolute/path/to/agents-brain/dist/cli.js` in place of `asb`. These commands assume your project contains `src/cart.ts`.
+
+~~~sh
+asb project checkpoint --task checkout --session release --save --agent Codex --watch src/cart.ts --next "Verify receipt totals" --rule "Keep prices in cents" --note "Apply one coupon per invoice"
+asb project checkpoint --task checkout --session release --query "coupon" --tokens 96 --chars 480 --brief
+asb project checkpoint --task checkout --session release --history
+~~~
+
+| Need | How Shadow Brain handles it |
+| --- | --- |
+| Resume work after closing a chat | Stores approved checkpoints by project, task and session in local SQLite. |
+| Limit the next prompt | Preserves the active next action and all active rules together. If they do not fit, it holds the handoff. |
+| Find an older decision | Searches indexed notes with FTS5 and includes short source references. Older matches are historical. |
+| Correct stale information | Checks watched file fingerprints, supports ignoring old versions and restores a previous handoff without reverting code. |
+| Switch agents | Offers a manual brief and a scoped, read-only MCP recall tool for permitted clients. |
+
+**Privacy.** Checkpoint memory is saved locally in plaintext under `.shadow-brain/checkpoints/`. A local ignore file excludes new database files and journals from ordinary Git staging. Verify your own backup and workplace policies. Do not enter secrets in notes. No separate review product or cloud account is required.
+
+**Limits.** The store knows what you save. A short brief cannot contain every detail. Token figures are estimates, and exact character limits apply to the brief. In the [synthetic evaluation](docs/checkpoint-evaluation.md), six queries recovered the intended historical source across 31 checkpoints. Across 48 budget pairs, 20 fit a complete handoff and 28 correctly withheld it. These checks measure the supplied examples.
+
+## Earlier retry history release
+
+The older 7.29.0-rc.2 package below is for the retry demo. Use the source instructions above for project checkpoints.
 
 ## Has another agent already tried this fix?
 

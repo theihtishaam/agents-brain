@@ -102,7 +102,7 @@ async function startScopedWorkspace(directory: string, options: { port?: number 
 
 export async function runProjectWorkspace(directory: string, port: number) {
   const workspace = await startProjectWorkspace(directory, { port });
-  console.log('Agent Shadow Brain 7.29.0-rc.2 · PROJECT WORKSPACE');
+  console.log('Agent Shadow Brain 7.30.0-rc.1 · PROJECT WORKSPACE');
   console.log('Project: ' + workspace.root);
   console.log('Memory: ' + workspace.storagePath);
   console.log('Brain Hub: ' + workspace.url + '/hub');

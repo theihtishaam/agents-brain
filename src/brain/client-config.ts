@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { WORKFLOW_TARGETS, type WorkflowTarget } from './workflow-skills.js';
 
 export interface ClientConfigRecipe {
-  target: WorkflowTarget | 'kilo-code' | 'cline'; format: 'json' | 'toml' | 'yaml'; filename: string;
+  target: WorkflowTarget | 'kilo-code' | 'cline' | 'vscode' | 'vscode-legacy'; format: 'json' | 'toml' | 'yaml'; filename: string;
   content: string; notes: string[];
 }
 export interface MemoryLaunchOptions { dbPath?: string; projectId?: string }
@@ -19,14 +19,23 @@ export function memoryLaunchCommand(projectDir?: string, options: MemoryLaunchOp
 }
 /** Render a recipe only. Never read or modify a client configuration file. */
 export function buildClientConfig(target: string, projectDir?: string, options: MemoryLaunchOptions = {}): ClientConfigRecipe {
-  if (!Object.hasOwn(WORKFLOW_TARGETS, target) && target !== 'kilo-code' && target !== 'cline') {
-    throw new TypeError('Choose codex, claude-code, opencode, deepseek-harness, kilo-code, cline or portable.');
+  if (!Object.hasOwn(WORKFLOW_TARGETS, target) && target !== 'kilo-code' && target !== 'cline' && target !== 'vscode' && target !== 'vscode-legacy') {
+    throw new TypeError('Choose codex, claude-code, opencode, deepseek-harness, kilo-code, cline, vscode, vscode-legacy or portable.');
   }
   const launch = memoryLaunchCommand(projectDir, options);
   const common = ['Merge this entry with existing settings; this command does not write configuration.',
     'The executable paths belong to this installation. Regenerate the recipe after moving Node.js or the package.',
     'Restart or reconnect the client, then confirm tools are listed. A recipe is not proof of a native client connection.',
     ...(options.dbPath ? ['This recipe pins an explicit memory store; use the matching project workspace to inspect its knowledge and activity.'] : [])];
+  if (target === 'vscode' || target === 'vscode-legacy') {
+    if (projectDir && options.dbPath && options.projectId) launch.args.push('--client-id', 'vscode');
+    const native = target === 'vscode';
+    const entry = { type: 'stdio', ...launch, ...(native ? { tools: ['project_brief', 'project_retry_check', 'project_checkpoint_recall'] } : {}) };
+    return { target, format: 'json', filename: native ? '.mcp.json' : '.vscode/mcp.json',
+      content: JSON.stringify({ [native ? 'mcpServers' : 'servers']: { shadow_brain: entry } }, null, 2),
+      notes: [...common, native ? 'Use the native Copilot workspace configuration or merge this entry into your user mcp-config.json.' :
+        'For existing editor-managed configurations only. Use vscode for the native Copilot harness.'] };
+  }
   if (target === 'kilo-code' || target === 'cline') {
     if (projectDir && options.dbPath && options.projectId) launch.args.push('--client-id', target);
     if (target === 'kilo-code') return { target, format: 'json', filename: 'kilo.json',

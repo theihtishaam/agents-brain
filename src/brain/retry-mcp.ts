@@ -33,7 +33,7 @@ export function retryAccess(local: ReturnType<typeof projectStorage>, labels: st
       const time = Date.parse(at);
       return time >= cutoff && time <= now && !!permissions(retryClientLabels(name));
     };
-    return { root: local.root, visible, limits };
+    return { root: local.root, visible, limits, includeNotes: policy.relay.includeNotes };
   }
 }
 

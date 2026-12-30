@@ -16,7 +16,7 @@ function localArgs(args: string[], names: string[], stdio = false) {
 }
 
 async function main([command, ...args]: string[]) {
-  if ((command === '-V' || command === '--version') && !args.length) { console.log('7.29.0-rc.2'); return; }
+  if ((command === '-V' || command === '--version') && !args.length) { console.log('7.30.0-rc.1'); return; }
   if (command === 'mcp' && args.includes('--stdio')) {
     const input = localArgs(args, ['client-id', 'project-id', 'db', 'settings'], true);
     if (input) {
@@ -26,7 +26,7 @@ async function main([command, ...args]: string[]) {
         dbPath: option('db'), settingsPath: option('settings') });
     }
   }
-  if (command === 'project' && ['handoff-check', 'rescue', 'rescue-hook', 'retry'].includes(args[0])) {
+  if (command === 'project' && ['handoff-check', 'rescue', 'rescue-hook', 'retry', 'checkpoint'].includes(args[0])) {
     const { Command } = await import('commander');
     const { registerHandoffCheck } = await import('./brain/handoff-check-cli.js');
     const project = new Command('shadow-brain project');
@@ -34,6 +34,8 @@ async function main([command, ...args]: string[]) {
     const { registerRetry } = await import('./brain/retry-cli.js');
     registerHandoffCheck(project);
     registerRescue(project);
+    const { registerCheckpoint } = await import('./brain/checkpoint-cli.js');
+    registerCheckpoint(project);
     registerRetry(project);
     await project.parseAsync(args, { from: 'user' });
     return;

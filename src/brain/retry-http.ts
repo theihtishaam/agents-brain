@@ -74,7 +74,7 @@ export async function startRetryHttp(directory: string, token: string | undefine
       sessions.set(key, { labels, version: protocolVersion, used: clock(), ready: false });
       res.setHeader('Mcp-Session-Id', key);
       return reply({ protocolVersion, capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'shadow-brain-retry', version: '7.29.0-rc.2' } });
+        serverInfo: { name: 'shadow-brain-retry', version: '7.30.0-rc.1' } });
     }
     const session = sid === undefined ? undefined : sessions.get(sid);
     if (!session || clock() - session.used >= idleMs) {

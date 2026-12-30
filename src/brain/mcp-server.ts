@@ -28,6 +28,7 @@ import { ProjectSessionError } from './project-session-contract.js';
 import { ProjectSessions } from './project-sessions.js';
 import { PROJECT_BRIEF_INSTRUCTION, PROJECT_HANDOFF_INSTRUCTIONS } from './workflow-skills.js';
 import { ProjectPolicyError, ProjectPolicyStore, toolParticipates, type ProjectPolicy } from './project-policy.js';
+import { checkpointTool, checkpointLookup } from './checkpoint-recall.js';
 import { retryAccess, retryLookup, retryTool } from './retry-mcp.js';
 import { retryReaderLabels } from './retry-client.js';
 import { WorkspaceConnections } from './workspace-connections.js';
@@ -49,7 +50,7 @@ export interface MCPMemoryDependencies {
 
 const MEMORY_TOOLS = new Set(['global_recall', 'global_recall_scored', 'global_stats', 'global_storage_health',
   'global_timeline', 'workflow_analyze', 'workflow_skills', 'context_pack', 'feature_flags', 'activity_report', 'memory_inspect', 'memory_health']);
-const PROJECT_TOOLS = new Set(['project_brief', 'project_inspect', 'project_knowledge', 'project_skill_preview', 'project_skill_apply', 'project_feedback', 'usage_report', 'memory_evidence', 'project_policy', 'project_retry_check']);
+const PROJECT_TOOLS = new Set(['project_brief', 'project_inspect', 'project_knowledge', 'project_skill_preview', 'project_skill_apply', 'project_feedback', 'usage_report', 'memory_evidence', 'project_policy', 'project_retry_check', 'project_checkpoint_recall']);
 const BRIEF_HELD = 'Brief withheld to preserve context. Start a fresh session and request a new project brief.';
 const briefText = (pack: ContextPack) => pack.markdown || pack.warnings[0] || 'No matching project memory fits this briefing.';
 
@@ -143,6 +144,7 @@ export class MCPServer {
       project_skill_apply: params => this.handleProjectKit('apply', params),
       project_feedback: params => this.handleProjectKit('feedback', params),
       project_policy: params => this.handleProjectPolicy(params),
+      project_checkpoint_recall: params => checkpointLookup(this.retryAccess(), params),
       project_retry_check: params => this.handleProjectRetryCheck(params),
       ...Object.fromEntries(HUB_MCP_DEFINITIONS.map(tool => [tool.name, (params: Record<string, unknown>) => this.handleProjectHub(tool.name as HubMcpTool, params)])),
       ...Object.fromEntries(SESSION_MCP_DEFINITIONS.map(tool => [tool.name, (params: Record<string, unknown>) => this.handleProjectSession(tool.name as SessionMcpTool, params)])),
@@ -436,7 +438,7 @@ export class MCPServer {
     const brain = this.dependencies.brain ?? getGlobalBrain();
     await Promise.all([sabb.init(), causal.init(), collisions.init(), dream.init(), rep.init(), tokens.init(), formal.init(), airgap.init(), brain.init()]);
     return {
-      version: '7.29.0-rc.2',
+      version: '7.30.0-rc.1',
       modules: {
         sabb: sabb.getStats(),
         causal: causal.stats(),
@@ -804,7 +806,7 @@ export class MCPServer {
         // Lightweight health endpoint for tool connectivity checks
         this.sendJSON(res, 200, {
           status: 'ok',
-          version: '7.29.0-rc.2',
+          version: '7.30.0-rc.1',
           uptime: process.uptime(),
           tools: Object.keys(this.toolHandlers).length,
         });
@@ -946,7 +948,7 @@ export class MCPServer {
           const projectHubTool = hubTool || sessionTool;
           if (!Object.hasOwn(this.toolHandlers, toolName) || !handler ||
               (PROJECT_TOOLS.has(toolName) && !this.dependencies.localProject) ||
-              (toolName === 'project_retry_check' && !this.hubAvailable()) ||
+              ((toolName === 'project_retry_check' || toolName === 'project_checkpoint_recall') && !this.hubAvailable()) ||
               (projectHubTool && !this.hubAvailable()) ||
               (this.options.toolProfile === 'memory' && !projectHubTool && !MEMORY_TOOLS.has(toolName) && !PROJECT_TOOLS.has(toolName))) {
             return this.makeError(request.id, -32601, `Unknown tool: ${toolName}`);
@@ -989,7 +991,7 @@ export class MCPServer {
                 }
                 if (toolName === 'project_brief') result = briefText(pack);
               }
-              text = toolName === 'project_brief' ? result as string : JSON.stringify(result, null, 2);
+              text = toolName === 'project_brief' || toolName === 'project_checkpoint_recall' ? result as string : JSON.stringify(result, null, 2);
             } catch (error) {
               if (measured) await this.recordMeasured({ ...event, kind: 'tool-end', outcome: 'error', durationMs: durationMs ?? elapsed() });
               throw error;
@@ -1178,7 +1180,7 @@ export class MCPServer {
       },
       serverInfo: {
         name: 'agent-shadow-brain',
-        version: '7.29.0-rc.2',
+        version: '7.30.0-rc.1',
         description: 'Cross-agent memory and safety layer for AI coding agents',
       },
       instructions: [
@@ -1511,7 +1513,7 @@ export class MCPServer {
   private async handleStatus(params: Record<string, unknown>): Promise<unknown> {
     const status = this.orchestrator.getStatus?.() || {};
     return {
-      version: '7.29.0-rc.2',
+      version: '7.30.0-rc.1',
       ...status,
     };
   }
@@ -1540,7 +1542,7 @@ export class MCPServer {
       const instance = (this.orchestrator as Record<string, unknown>)[mod.key];
       modules.push({
         name: mod.name,
-        version: '7.29.0-rc.2',
+        version: '7.30.0-rc.1',
         status: instance ? 'active' : 'idle',
       });
     }
@@ -1582,6 +1584,7 @@ export class MCPServer {
         inputSchema: { type: 'object', additionalProperties: false, properties: {} },
         annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
       retryTool,
+      checkpointTool,
       { name: 'project_inspect', description: 'Inspect the pinned local project using bounded manifest and directory evidence. Returns observed stack, checks and limits. No script execution or private configuration reads.',
         inputSchema: { type: 'object', additionalProperties: false, properties: {} } },
       { name: 'project_feedback', description: 'List project-local feedback or record a reported memory outcome after observing actual work. Use kind=record with the latest revision. Agent reports are labelled and carry limited task-relevant ranking influence. Never infer success from retrieval, tool completion, or confidence alone. This does not verify truth or train model weights.',
@@ -1964,7 +1967,8 @@ export class MCPServer {
         },
       },
     ];
-    const available = definitions.filter(tool => tool.name === 'project_retry_check'
+    const available = definitions.filter(tool => tool.name === 'project_checkpoint_recall'
+      ? !!this.retryAccess()?.includeNotes : tool.name === 'project_retry_check'
       ? !!this.retryAccess() : !PROJECT_TOOLS.has(tool.name) || this.dependencies.localProject);
     return this.options.toolProfile === 'memory'
       ? [...available.filter(tool => MEMORY_TOOLS.has(tool.name) || PROJECT_TOOLS.has(tool.name)).map(tool => ({ ...tool, annotations: {

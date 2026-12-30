@@ -1,4 +1,5 @@
 import { registerRescue } from './brain/rescue-cli.js';
+import { registerCheckpoint } from './brain/checkpoint-cli.js';
 import { registerRetry } from './brain/retry-cli.js';
 import { Command } from 'commander';
 import { inspectProject, planProjectSkill, applyProjectSkill } from './brain/project-kit.js';
@@ -13,6 +14,7 @@ export function registerProjectCommands(program: Command): void {
   registerHandoffCheck(project);
   registerRescue(project);
   registerRetry(project);
+  registerCheckpoint(project);
   project.command('relay-hook').argument('[directory]', 'Trusted project root', process.cwd())
     .requiredOption('--target <client>', 'codex or claude-code')
     .description('Read a UserPromptSubmit event from stdin and return matching shared progress without storing the prompt')
