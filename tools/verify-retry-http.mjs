@@ -115,7 +115,13 @@ test('the packaged CLI listens on loopback and prints only the URL, with no comm
     const sid = await session('Codex');
     assert.equal((await send(call, sid)).body.result.structuredContent.status, 'unseen');
     assert.equal(stdout, stdout.trim() + '\n');
-    assert.equal(stderr, '');
+    // Node 22 prints a startup diagnostic when workspace-connections loads
+    // node:sqlite. Accept only that child-specific warning, never extra output.
+    const sqliteWarning = '(node:' + child.pid + ') ExperimentalWarning: SQLite is an experimental feature and might change at any time\n' +
+      '(Use `node --trace-warnings ...` to show where the warning was created)\n';
+    if (process.versions.node.startsWith('22.') && stderr) {
+      assert.equal(stderr.replaceAll('\r\n', '\n'), sqliteWarning);
+    } else assert.equal(stderr, '');
   } finally {
     child.kill();
     await closed;
