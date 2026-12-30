@@ -26,3 +26,6 @@ jobs:
       - run: npm run test:checkpoint
       - run: npm run test:retry
       - run: npm run test:pack
+      - name: Check a fresh installation of the published file set
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
+        run: npm run test:package

@@ -104,7 +104,13 @@ const runNode = (args, status = 0, input, configDir = path.join(sandbox, 'config
 const cli = path.join(installed, 'dist', 'cli.js');
 assert.match(fs.readFileSync(cli, 'utf8'), /^#!\/usr\/bin\/env node/);
 assert.equal(runNode([cli, '--version']).trim(), expected.version);
-assert.equal(JSON.parse(runNode([cli, 'project', 'checkpoint', '--demo', '--json'])).stale.status, 'stale');
+const demoCheckpoints = JSON.parse(runNode([cli, 'project', 'checkpoint', '--demo', '--json']));
+assert.equal(demoCheckpoints.ready.status, 'ready');
+assert.match(demoCheckpoints.ready.brief, /currency=cents/);
+assert.equal(demoCheckpoints.ready.citations.length, 2);
+assert.equal(demoCheckpoints.stale.status, 'stale');
+assert.equal(demoCheckpoints.stale.reason, 'files-changed');
+runNode(['--test', path.join(installed, 'tools', 'verify-pins.mjs')], 0, undefined, undefined, 120_000);
 assert.match(runNode([cli, 'project', 'rescue', '--demo']), /with all 14 items/);
 assert.match(runNode([cli, 'project', 'handoff-check', '--demo']), /Do not publish/);
 runNode([cli, 'demo', 'workspace', '--port', '-1'], 1);
@@ -536,7 +542,7 @@ assert(!fs.existsSync(path.join(sandbox, 'config')), 'isolated memory, workflow,
 console.log(JSON.stringify({
   status: 'PASS', version: manifest.version, tarball, integrity: pack.integrity,
   checks: ['pack allowlist and SHA-512 integrity', 'fresh install', 'public exports and declarations',
-    'CLI version/help', 'durable write', 'storage health', 'explained recall', 'corrupt-store preservation',
+    'CLI version/help', 'pinned decisions and source changes', 'durable write', 'storage health', 'explained recall', 'corrupt-store preservation',
     'configuration isolation', 'six packaged skills', 'all four client layouts', 'preview without writes',
     'instruction preservation', 'idempotent install', 'local-edit conflict', 'workflow CLI/file/library',
     'scoped context CLI/library', 'persistent feature controls', 'disabled memory-read bypass',
