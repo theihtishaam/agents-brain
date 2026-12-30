@@ -10,10 +10,11 @@ Pick up a task in a different coding agent without writing the handoff from scra
 
 Suppose a checkout service generates a different request ID on every retry. One agent fixes the bug and changes a setting. Another gets the same test passing by editing only `retry.mjs`. Later, someone restores the failing version. **Retry history** holds the repeated check before it starts and points to the passing attempt that differs by just one file.
 
-Run the example with Node.js 22.13+ in the 22.x line, 24.x or 26+. Choose a new filename for the offline report.
+Use Node.js 22.13+ in the 22.x line, 24.x or 26+. Install the [GitHub prerelease](https://github.com/theihtishaam/agents-brain/releases/tag/v7.29.0-rc.2) directly, or [download the offline example](https://github.com/theihtishaam/agents-brain/releases/download/v7.29.0-rc.2/retry-history.html). Choose a new filename for the report.
 
 ```sh
-npx --yes --package @theihtisham/agent-shadow-brain@7.29.0-rc.2 asb project retry --demo --html retry-history.html
+npm install --global https://github.com/theihtishaam/agents-brain/releases/download/v7.29.0-rc.2/theihtisham-agent-shadow-brain-7.29.0-rc.2.tgz
+asb project retry --demo --html retry-history.html
 ```
 
 Open **retry-history.html** in a browser. The first check fails intentionally, two pass, and the fourth attempt is held. The demo exits 0 when it verifies that sequence. It uses a temporary project, scripted agent names and no model calls.
@@ -24,7 +25,7 @@ If the prerelease is unavailable on npm, [run the demo from a built checkout](do
 
 ## Set up a project
 
-For repeated use, install the prerelease CLI. The npm `next` tag can move. Check the version or substitute `@7.29.0-rc.2` for `@next` to pin the version shown here.
+If you installed the GitHub archive above, go straight to the project commands. When the candidate is available on npm, you can also use the moving `next` tag or substitute `@7.29.0-rc.2` for `@next` to pin this version.
 
 ```sh
 npm install --global @theihtisham/agent-shadow-brain@next
